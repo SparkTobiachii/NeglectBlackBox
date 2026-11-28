@@ -18,8 +18,8 @@ import json
 import logging
 import os
 import platform
+import re
 import secrets
-import ssl
 import subprocess
 import sys
 import tempfile
@@ -47,7 +47,7 @@ except ImportError:  # started from another folder (tests, tools): the module si
     except ImportError:
         ui = None  # type: ignore[assignment]  # the window is optional (and only exists on Windows)
 
-VERSION = "0.5.5"
+VERSION = "0.6.0"
 UPDATE_PREFIXES = ("https://github.com/SparkTobiachii/NeglectBotDashboard/releases/download/", "https://github.com/SparkTobiachii/NeglectBot/releases/download/", "https://github.com/SparkTobiachii/NeglectBlackBox/releases/download/")
 UPDATE_PREFIX = UPDATE_PREFIXES[0]  # an update is only ever fetched from our own GitHub releases ...
 UPDATE_FROM_BOT = "bot"  # ... or from the bot itself (the repository is private: the bot serves the installer, signed like every other request)
@@ -55,36 +55,14 @@ INSTALLER_MAX = 200 * 1024 * 1024
 CHECK_EVERY = 300.0
 DEFAULT_SERVER = "https://crm.neglect404.org"
 BATCH = 200
+SCAV_QUEUE_MAX = 5000  # people waiting to be sent
+SCAV_SEEN_MAX = 20000  # people already handed on in this run (so a person is not sent again and again)
 QUEUE_MAX = 5000  # events kept while the server cannot be reached
 HEARTBEAT = 30.0
 IDS_WINDOW = 120.0  # seconds after a room change in which the list of avatar IDs VRChat writes belongs to the room that was left
 IDS_MAX_FILE = 16 * 1024 * 1024  # a bigger analytics file is not read at all (the real one is small)
 IDS_RETRY_MAX = 400
 log = logging.getLogger("blackbox")
-
-
-def _tls_context() -> ssl.SSLContext:
-    """HTTPS trust without the Windows *intermediate* store: Python loads Windows' "CA" store as trusted, and an old cached cross-signed
-    intermediate in there (e.g. ISRG Root X2 signed by X1, expired 2025-09) makes OpenSSL build its chain through it and fail with
-    "certificate has expired" although the server's chain is valid. So: Mozilla's roots (certifi, bundled) plus the Windows *root* store only
-    (that keeps roots a company or an antivirus added)."""
-    try:
-        import certifi
-
-        ctx = ssl.create_default_context(cafile=certifi.where())
-    except Exception:
-        return ssl.create_default_context()
-    if sys.platform == "win32":
-        for der, enc, trust in ssl.enum_certificates("ROOT"):  # type: ignore[attr-defined]
-            if enc == "x509_asn" and (trust is True or "1.3.6.1.5.5.7.3.1" in trust):  # trusted for server authentication
-                try:
-                    ctx.load_verify_locations(cadata=der)
-                except ssl.SSLError:
-                    pass
-    return ctx
-
-
-TLS = _tls_context()
 
 
 # ---------------------------------------------------------------- where things live
@@ -239,7 +217,7 @@ class Api:
             raise ApiError(0, "the server address must be https")
         req = urllib.request.Request(self.id.cfg["server"] + path, data=raw, headers=headers, method="POST")  # noqa: S310  # nosec B310 - https only (checked above)
         try:
-            with urllib.request.urlopen(req, timeout=timeout, context=TLS) as resp:  # noqa: S310  # nosec B310
+            with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
                 return json.loads(resp.read() or b"{}")
         except urllib.error.HTTPError as e:
             detail = ""
@@ -261,7 +239,7 @@ class Api:
                    "X-BB-Sig": base64.b64encode(self.key.sign(msg).signature).decode()}
         req = urllib.request.Request(self.id.cfg["server"] + path, headers=headers, method="GET")  # noqa: S310  # nosec B310 - https only (checked above)
         try:
-            with urllib.request.urlopen(req, timeout=120, context=TLS) as resp, open(target, "wb") as out:  # noqa: S310  # nosec B310
+            with urllib.request.urlopen(req, timeout=120) as resp, open(target, "wb") as out:  # noqa: S310  # nosec B310
                 size = 0
                 while chunk := resp.read(1 << 20):
                     size += len(chunk)
@@ -323,6 +301,12 @@ class Reader:
         self.ids_sent = 0
         self.id_retry: list[dict] = []
         self.last_id_try = 0.0
+        # Scavenge Mode: who is in ANY room (usr_ ID + name only). `scav_on` = the person's switch (set by the loop), `scav_allowed` = the bot's switch (None = not asked yet)
+        self.scav_on = False
+        self.scav_allowed: bool | None = None
+        self.scav_queue: list[dict] = []
+        self.scav_seen: dict[str, str] = {}
+        self.scav_sent = 0
 
     def start_replay(self, log_name: str) -> None:
         self.log_name, self.replaying = log_name, True
@@ -355,6 +339,8 @@ class Reader:
             if not self.replaying:
                 self.ask()
             return
+        if kind == "join" and self.scav_on and self.loc:
+            self._scav(ev)
         if not self.loc or self.track is False:
             return  # not in a room / not an instance the bot knows: nothing is kept, nothing is sent
         self.queue.append(ev)
@@ -366,9 +352,50 @@ class Reader:
             if self.replaying:
                 self.queue.clear()
 
+    def _scav(self, ev: dict) -> None:
+        """Remember one person of the room for Scavenge Mode: only the usr_ ID and the display name, never avatar / roles / anything else."""
+        usr, name = str(ev["data"].get("usr") or ""), str(ev["data"].get("name") or "")[:80]
+        if not re.match(bp.USR + r"$", usr) or self.scav_seen.get(usr) == name:
+            return
+        if len(self.scav_seen) > SCAV_SEEN_MAX:
+            self.scav_seen.clear()
+        self.scav_seen[usr] = name
+        if len(self.scav_queue) < SCAV_QUEUE_MAX:
+            self.scav_queue.append({"ts": ev.get("ts") or time.time(), "kind": "scavenge", "loc": self.loc, "data": {"usr": usr, "name": name}, "eid": str(ev.get("eid", ""))[:18] + "s"})
+
+    def flush_scav(self) -> bool:
+        """Send the queued people. Nothing leaves while the person's switch is off or the bot's switch is off (the queue is dropped then)."""
+        if not self.scav_queue or self.replaying:
+            return True
+        if not self.scav_on:
+            self.scav_queue.clear()
+            return True
+        if self.scav_allowed is None:
+            try:
+                self.scav_allowed = bool(self.api.hello("").get("scavenge"))
+            except Exception as e:
+                log.info("scavenge: hello failed: %s", e)
+                return False
+        if not self.scav_allowed:
+            self.scav_queue.clear()
+            self.scav_seen.clear()
+            return True
+        while self.scav_queue:
+            batch = self.scav_queue[:BATCH]
+            try:
+                self.api.send(batch)
+            except Exception as e:
+                log.info("scavenge: send failed: %s", e)
+                return False
+            del self.scav_queue[: len(batch)]
+            self.scav_sent += len(batch)
+            self.sent += len(batch)
+        return True
+
     def ask(self) -> None:
         try:
             answer = self.api.hello(self.loc)
+            self.scav_allowed = bool(answer.get("scavenge"))
             self.track = bool(answer.get("track"))
             self.ids_allowed = bool(answer.get("avatar_ids"))
             self.last_hello = time.time()
@@ -379,6 +406,7 @@ class Reader:
             self.queue.clear()
 
     def flush(self) -> bool:
+        self.flush_scav()
         if self.track is None and self.loc and not self.replaying:
             self.ask()
         if not self.track or not self.queue or self.replaying:
@@ -396,6 +424,7 @@ class Reader:
         return True
 
     def heartbeat(self, now: float) -> None:
+        self.flush_scav()
         if self.loc and now - self.last_hello >= HEARTBEAT:
             self.ask()
             if self.track:
@@ -497,7 +526,7 @@ class Control:
             self.cfg = {}
         self.check_now = threading.Event()
         self.quit = threading.Event()
-        self.status: dict = {"version": VERSION, "paused": self.paused, "message": "", "avatar_ids": self.avatar_ids, "ids_allowed": False}
+        self.status: dict = {"version": VERSION, "paused": self.paused, "message": "", "avatar_ids": self.avatar_ids, "ids_allowed": False, "scavenge": self.scavenge, "scav_allowed": None}
 
     @property
     def paused(self) -> bool:
@@ -518,6 +547,18 @@ class Control:
             self.status["avatar_ids"] = bool(value)
             self._save()
         log.info("avatar IDs %s by the person", "switched on" if value else "switched off")
+
+    @property
+    def scavenge(self) -> bool:
+        """The person's own switch for Scavenge Mode (who is in the room, in any instance). Default ON (owner decision); it only works while the bot allows it too."""
+        return bool(self.cfg.get("scavenge", True))
+
+    def set_scavenge(self, value: bool) -> None:
+        with self.lock:
+            self.cfg["scavenge"] = bool(value)
+            self.status["scavenge"] = bool(value)
+            self._save()
+        log.info("scavenge mode %s by the person", "switched on" if value else "switched off")
 
     def _save(self) -> None:
         try:
@@ -576,7 +617,7 @@ def download_update(latest: dict, folder: Path, api: Api | None = None) -> Path 
             return None
     else:
         req = urllib.request.Request(latest["url"], headers={"User-Agent": f"NeglectBlackBox/{VERSION}"})  # noqa: S310  # nosec B310 - https GitHub release (update_wanted)
-        with urllib.request.urlopen(req, timeout=120, context=TLS) as resp, open(target, "wb") as out:  # noqa: S310  # nosec B310
+        with urllib.request.urlopen(req, timeout=120) as resp, open(target, "wb") as out:  # noqa: S310  # nosec B310
             if not resp.geturl().startswith("https://"):
                 return None
             size = 0
@@ -641,11 +682,6 @@ def vrchat_running() -> bool:
 def first_start(identity: Identity, open_browser=webbrowser.open) -> None:
     """No key yet: create it, ask the bot to list this PC, and open the Discord login once (it proves who sits at this PC)."""
     identity.create(DEFAULT_SERVER)
-    register(identity, open_browser)
-
-
-def register(identity: Identity, open_browser=webbrowser.open) -> None:
-    """Ask the bot to list this PC and open the Discord login. Also used when the bot does not know the key (the first start could not reach it)."""
     Api(identity).register(platform.node() or "PC")
     open_browser(identity.link_url())
 
@@ -661,14 +697,6 @@ def check_in(api: Api, identity: Identity, reader: Reader, state: dict, folder: 
     try:
         answer = api.hello(reader.loc, reader.parser.debug_on)
     except ApiError as e:
-        if e.status == 401 and e.detail == "unknown device":  # the first start never reached the bot: list this PC now and open the Discord login
-            try:
-                register(identity, open_browser)
-                state["opened"] = True
-                log.info("this PC was not known to the bot: registered it now")
-                return note("This PC was registered: finish the Discord login in your browser", server="ok", linked=False)
-            except Exception as e2:
-                log.info("registering failed: %s", e2)
         if e.status in (401, 403):
             log.info("the bot refuses this PC: %s", e.detail)
         return note(f"The bot refused this PC: {e.detail or e.status}", server="refused")
@@ -721,7 +749,7 @@ def run_loop(identity: Identity, opened: bool = False, control: Control | None =
             now = time.time()
             if control.paused:  # "Stop logging": nothing is read and nothing is sent until the person resumes
                 tail.reset()
-                api.ids_state = reader.ids_on = False
+                api.ids_state = reader.ids_on = reader.scav_on = False
                 if not was_paused:
                     was_paused = True
                     reader.stop_recording()
@@ -735,6 +763,7 @@ def run_loop(identity: Identity, opened: bool = False, control: Control | None =
                 control.update(room="", tracked=None, sent=reader.sent)
                 continue
             was_paused = False
+            reader.scav_on = control.scavenge
             latest = newest_log(log_dir) if log_dir.exists() else None
             if latest is not None and latest != current:  # VRChat started (or restarted): the new log
                 if handle:
@@ -775,7 +804,7 @@ def run_loop(identity: Identity, opened: bool = False, control: Control | None =
                     reader.stop_recording()
                 was_running = running
                 control.update(vrchat=running)
-            control.update(room=reader.parser.world_name if reader.loc else "", tracked=reader.track if reader.loc else None, sent=reader.sent)
+            control.update(room=reader.parser.world_name if reader.loc else "", tracked=reader.track if reader.loc else None, sent=reader.sent, scavenge=control.scavenge, scav_allowed=reader.scav_allowed)
         except SystemExit:
             raise
         except Exception:
@@ -850,10 +879,9 @@ def _main(argv: list[str], folder: Path) -> int:
         try:
             first_start(identity)
             opened = True
-        except Exception:  # the key exists now: the loop registers it as soon as the bot can be reached (check_in, "unknown device")
+        except Exception:
             log.warning("first start failed", exc_info=True)
-            if not identity.ready:
-                return 2
+            return 2
     control = Control(folder)
     if not windowed or ui is None:
         run_loop(identity, opened, control)

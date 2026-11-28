@@ -57,6 +57,11 @@ def hotkey_label(text: str) -> str:
     return "+".join(p.capitalize() if len(p) > 1 else p.upper() for p in str(text or "").lower().replace(" ", "").split("+") if p)
 
 
+def scav_active(snap: dict) -> bool:
+    """Scavenge Mode really runs: the person's switch is on and the bot has not switched it off (None = not asked yet, counts as on)."""
+    return bool(snap.get("scavenge")) and snap.get("scav_allowed") is not False and not snap.get("paused")
+
+
 def headline(snap: dict) -> tuple[str, str, str]:
     """(title, sentence, tone) for the big line at the top of the window: the one thing the person needs to know. tone is ok / warn / bad / plain."""
     server, status, linked = snap.get("server"), snap.get("status"), snap.get("linked")
@@ -75,6 +80,8 @@ def headline(snap: dict) -> tuple[str, str, str]:
     if snap.get("room"):
         if snap.get("tracked"):
             return "Recording", f"{snap['room']}", "ok"
+        if scav_active(snap):
+            return "Not recording", f"{snap['room']} is not a Neglect instance: only the names and IDs of the people inside are sent (Scavenge Mode).", "plain"
         return "Not recording", f"{snap['room']} is not a Neglect instance: nothing is sent.", "plain"
     if server == "ok":
         return "Connected", "Waiting for an instance of the group.", "ok"
@@ -103,12 +110,18 @@ def status_rows(snap: dict) -> list[tuple[str, str, str]]:
     elif snap.get("vrchat") is False:
         rows.append(("VRChat", "not running", "plain"))
     elif snap.get("room"):
-        rows.append(("Room", f"{snap['room']}" + (" (recorded)" if snap.get("tracked") else " (not a Neglect instance: nothing is sent)"), "ok" if snap.get("tracked") else "plain"))
+        rows.append(("Room", f"{snap['room']}" + (" (recorded)" if snap.get("tracked") else " (not a Neglect instance: " + ("only who is inside is sent)" if scav_active(snap) else "nothing is sent)")), "ok" if snap.get("tracked") else "plain"))
     else:
         rows.append(("Room", "waiting for an instance", "plain"))
     if snap.get("ids_allowed"):  # the DEV owner switched the feature on; it stays off until the person does too
         on = bool(snap.get("avatar_ids"))
         rows.append(("Avatar IDs", "on: only the avatar IDs are sent" if on else "off (you can switch it on)", "ok" if on else "plain"))
+    if not snap.get("scavenge"):
+        rows.append(("Scavenge", "off (you switched it off)", "plain"))
+    elif snap.get("scav_allowed") is False:
+        rows.append(("Scavenge", "off (switched off in the dashboard)", "plain"))
+    else:
+        rows.append(("Scavenge", "on: only names and IDs of the people in the room are sent", "ok"))
     rows.append(("Events sent", str(snap.get("sent", 0)), "plain"))
     newest = snap.get("newest")
     rows.append(("Version", f"{snap.get('version', '?')}" + (f"  (newest: {newest})" if newest and newest != snap.get("version") else ""), "plain"))
@@ -525,6 +538,8 @@ class BlackBoxWindow:
             self._round_button(pad + half + gap, y, W - pad, y + 44, "Stop reading avatar IDs" if snap.get("avatar_ids") else "Read avatar IDs", self._toggle_ids, False, focus == 2)
         else:
             self._round_button(pad, y, W - pad, y + 44, "Check for updates", self.control.ask_for_updates, False, focus == 1)
+        y += 44 + 12
+        self._round_button(pad, y, W - pad, y + 44, "Stop scavenge mode" if snap.get("scavenge") else "Start scavenge mode", self._toggle_scavenge, False, focus == len(self._buttons))
         y += 44 + 22
         self._close_button(W - 16 - 24, 14, W - 16, 38, focus == len(self._buttons))  # drawn last: it is the last stop of the Tab key
 
@@ -626,6 +641,8 @@ class BlackBoxWindow:
         self.update_button.pack(side="left", expand=True, fill="x")
         self.ids_button = self._button(tk, self.second_row, "Read avatar IDs", self._toggle_ids)  # only shown while the DEV owner allowed it (see _refresh_plain)
         self.ids_shown = False
+        self.scav_button = self._button(tk, buttons, "Stop scavenge mode", self._toggle_scavenge)
+        self.scav_button.pack(fill="x", pady=(10, 0))
 
         foot = tk.Frame(root, bg=BG)
         foot.pack(fill="x", padx=pad, pady=(18, 24))
@@ -649,6 +666,10 @@ class BlackBoxWindow:
     # ------------------------------------------------ actions, size, show / hide
     def _toggle_ids(self) -> None:
         self.control.set_avatar_ids(not self.control.avatar_ids)
+        self._refresh(again=False)
+
+    def _toggle_scavenge(self) -> None:
+        self.control.set_scavenge(not self.control.scavenge)
         self._refresh(again=False)
 
     def _toggle_logging(self) -> None:
@@ -761,6 +782,7 @@ class BlackBoxWindow:
             row.pack_forget()
         self.message.configure(text=snap.get("message", ""))
         self.stop_button.configure(text="Start logging" if snap.get("paused") else "Stop logging")
+        self.scav_button.configure(text="Stop scavenge mode" if snap.get("scavenge") else "Start scavenge mode")
         allowed = bool(snap.get("ids_allowed"))
         if allowed:
             self.ids_button.configure(text="Stop reading avatar IDs" if snap.get("avatar_ids") else "Read avatar IDs")
@@ -797,6 +819,7 @@ class _DemoControl:
         self.check_now = threading.Event()
         self.paused = False
         self.avatar_ids = True
+        self.scavenge = True
         self.hotkey = "ctrl+shift+n"
         self.i = 0
         self.lock = threading.Lock()
@@ -807,6 +830,7 @@ class _DemoControl:
         state = dict(self.STATES[int(time.time() // 5) % len(self.STATES)])
         state.setdefault("version", "0.5.2")
         state["paused"] = state.get("paused") or self.paused
+        state["scavenge"] = self.scavenge
         state["avatar_ids"] = self.avatar_ids if state.get("ids_allowed") else state.get("avatar_ids", False)
         return state
 
@@ -815,6 +839,9 @@ class _DemoControl:
 
     def set_avatar_ids(self, value: bool) -> None:
         self.avatar_ids = bool(value)
+
+    def set_scavenge(self, value: bool) -> None:
+        self.scavenge = bool(value)
 
     def ask_for_updates(self) -> None:
         pass
