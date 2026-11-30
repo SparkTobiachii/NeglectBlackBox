@@ -1,0 +1,88 @@
+name: VRCN host (Windows)
+
+# Builds the VRCN host (stage 1 of the Neglect companion program) on a Windows runner: a onedir exe (PySide6, Python bundled), a per-user installer with
+# autostart (replaces the Black Box reader), and SHA-256 sums. It starts by itself when the host code changes on main or by hand (Actions > Run workflow).
+# Every new HOST_VERSION in client/vrcn/vrcn_host/version.py becomes a GitHub release `vrcn-v<version>` (installer + SHA256SUMS.txt). This repository is
+# public, so the bot finds the release by itself (no secret), checks the SHA-256 and offers it to every PC. The stage 2 package is NOT in this repository.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["client/vrcn/**", ".github/workflows/vrcn.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install the client requirements and PyInstaller
+        run: python -m pip install --upgrade pip && python -m pip install -r client/vrcn/requirements-client.txt pyinstaller
+
+      - name: Read the version
+        id: ver
+        shell: bash
+        run: echo "version=$(grep -oP '^HOST_VERSION = "\K[^"]+' client/vrcn/vrcn_host/version.py)" >> "$GITHUB_OUTPUT"
+
+      - name: Self test of the Python source (before it is packed)
+        timeout-minutes: 5
+        shell: pwsh
+        working-directory: client/vrcn
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m vrcn_host.main selftest; if ($LASTEXITCODE -ne 0) { throw "selftest of the source failed" }; type "$env:APPDATA\VRCN\selftest.txt"
+
+      - name: Build the exe (onedir, windowless)
+        run: pyinstaller --noconfirm --clean --distpath dist --workpath build client/vrcn/vrcn.spec
+
+      - name: Self test of the finished exe
+        timeout-minutes: 5
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          Remove-Item "$env:APPDATA\VRCN\selftest.txt", "$env:APPDATA\VRCN\crash.txt" -ErrorAction SilentlyContinue
+          $p = Start-Process -FilePath dist\VRCN\VRCN.exe -ArgumentList "selftest" -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Write-Host "the exe did not finish in 180 s (a dialog or a hang)" }
+          foreach ($f in "selftest.txt", "crash.txt", "logs\vrcn.log") { $path = Join-Path "$env:APPDATA\VRCN" $f; if (Test-Path $path) { Write-Host "--- $f"; Get-Content $path } }
+          if (-not $p.HasExited -or $p.ExitCode -ne 0) { throw "selftest of the exe failed" }
+          "{0:N1} MB in dist\VRCN" -f ((Get-ChildItem dist\VRCN -Recurse | Measure-Object Length -Sum).Sum / 1MB) | Add-Content $env:GITHUB_STEP_SUMMARY
+
+      - name: Build the installer
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=${{ steps.ver.outputs.version }} client\vrcn\installer.iss
+
+      - name: SHA-256
+        shell: pwsh
+        run: |
+          Copy-Item dist\VRCN-Setup.exe "dist\VRCN-Setup-${{ steps.ver.outputs.version }}.exe"
+          Get-FileHash dist\VRCN-Setup.exe, "dist\VRCN-Setup-${{ steps.ver.outputs.version }}.exe" -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Tee-Object -FilePath dist\SHA256SUMS.txt
+          Get-Content dist\SHA256SUMS.txt | Out-String | Add-Content $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vrcn-${{ steps.ver.outputs.version }}
+          path: |
+            dist/VRCN-Setup.exe
+            dist/SHA256SUMS.txt
+
+      - name: GitHub release (once per version)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="vrcn-v${{ steps.ver.outputs.version }}"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "release $tag exists already (raise HOST_VERSION in vrcn_host/version.py for a new one)"; exit 0; fi
+          gh release create "$tag" dist/VRCN-Setup.exe "dist/VRCN-Setup-${{ steps.ver.outputs.version }}.exe" dist/SHA256SUMS.txt --target "${{ github.sha }}" \
+            --title "VRCN ${{ steps.ver.outputs.version }}" \
+            --notes "VRCN host (stage 1) for staff PCs. Install VRCN-Setup.exe; it replaces the Black Box reader and keeps its approval. SHA-256 values are in SHA256SUMS.txt."

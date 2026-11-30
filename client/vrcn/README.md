@@ -1,0 +1,48 @@
+# VRCN host (Windows)
+
+The Neglect companion program for VRChat, stage 1: a native window (Python 3.13 + PySide6, PyInstaller onedir, Inno Setup) that holds the device key,
+the Discord link, the updater and the loader of the signed Neglect package (stage 2). **No Neglect logic and no Neglect data live in this folder.**
+The successor of the Black Box reader (`client/blackbox_reader`): same device key, same approval.
+
+## For staff (install and use)
+1. Get `VRCN-Setup.exe` (GitHub release `vrcn-v<version>` of `ztvx/NeglectBlackBox`, or the Black Box reader updates itself to it when the DEV owner
+   switches the reader bridge on). It installs per user into `%LOCALAPPDATA%\VRCN`, starts with Windows and sits in the tray. An installed Black Box reader
+   is removed by the installer; its approval is taken over (`device.json` is copied from `%APPDATA%\NeglectBlackBox`).
+2. On the first start your browser opens once: **log in with Discord**. That proves who sits at this PC. The DEV owner approves the PC in the dashboard
+   (Black Box > Devices). Until then the window shows the Status page only.
+3. After the approval (and the right `dept_vrcn`) the program fetches the signed Neglect package from the bot, checks it (SHA-256, Ed25519 signature,
+   file list, contract version) and loads it: the navigation fills with Personal / Neglect / Tools. When the approval is withdrawn or you leave the staff
+   team, the package, the Neglect database and the caches are deleted from the PC at the next check-in and the program restarts in stage 1.
+4. **Ctrl+Shift+N** shows / hides the window (setting `host.hotkey` in `%APPDATA%\VRCN\settings.json`, taken over from the reader). The X and Esc hide it
+   to the tray; **Quit VRCN** is in the tray menu. The status bar has five lamps: VRChat running, VRChat API, pipeline socket, bot, recorder.
+5. The program updates itself: every 5 minutes it asks the bot (`/app/v1/hello`); a newer host installer (from the bot or our GitHub releases, SHA-256
+   checked) installs silently; a newer package is fetched and loaded (a restart when one is already loaded). "Check now" on the Status page asks at once.
+6. Uninstall: Windows Settings > Apps > VRCN. Data: `%APPDATA%\VRCN` (`device.json`, `settings.json`, `vrcn.sqlite3` personal, `neglect.sqlite3` Neglect,
+   `logs\vrcn.log`, `cache\`), program + package: `%LOCALAPPDATA%\VRCN` (`pkg\<version>\`, `pkg\current.json`, `updates\`). `VRCN.exe wipe` removes stage 2 by hand.
+
+VRCN talks to VRChat as a third-party client (like VRCX): REST + pipeline with its own User-Agent, low rates, no automation of the personal account.
+The risk is carried by the account that is logged in.
+
+## For the DEV owner (release and updates)
+The host lives in the **public** repository `ztvx/NeglectBlackBox` (`client/vrcn`, copied 1:1 from the private `NeglectBot` repository by
+`python scripts/vrcn_sync_public.py <checkout>`; the bot repository is the master). Nothing in it needs a secret.
+1. Raise `HOST_VERSION` in `vrcn_host/version.py`, put the release verify key into `PKG_PUBKEY` (base64 Ed25519 verify key of the GitHub secret
+   `VRCN_PKG_SIGNING_KEY`; an empty value accepts no package), run the sync script and push to `main` of the public repository. The workflow
+   `VRCN host (Windows)` (`.github/workflows/vrcn.yml`) runs `main.py selftest`, builds `dist\VRCN\` (PyInstaller, `vrcn.spec`), runs `VRCN.exe selftest`
+   on the exe, builds `VRCN-Setup.exe` (`installer.iss`), writes `SHA256SUMS.txt` and makes the release `vrcn-v<version>`.
+2. The bot picks the release up (`app_package.host_sync_github`, tag `vrcn-v`) and offers it to every VRCN through `hello.latest_host`; with the DEV switch
+   `reader_bridge` the old readers get it as their update too (`hello.latest = {HOST_VERSION, "bot", sha}`, `release_file()` serves `VRCN-Setup-<v>.exe`).
+3. The stage 2 package is built by the private workflow `vrcn-package.yml` (`scripts/vrcn_pack.py`), checked with `VRCN.exe pkg-selftest <zip>` on the
+   newest public host and uploaded to the bot (`/app/v1/package-upload`, `BB_RELEASE_TOKEN`). A package that imports a module the host does not bundle fails
+   the pkg-selftest: add the module to `HOST_HIDDEN_IMPORTS` in `vrcn.spec` and release a new host first.
+4. Hosts install only a version newer than theirs, only from the bot (signed request) or `github.com/ztvx/NeglectBlackBox/releases/download/` (the old
+   SparkTobiachii folders stay accepted), and only when the SHA-256 matches.
+
+## Developing
+- `python -m vrcn_host.main run | show | selftest | pkg-selftest <zip> | wipe [--no-pkg]` from `client/vrcn` (needs `requirements-client.txt`; Linux:
+  `QT_QPA_PLATFORM=offscreen` for the headless modes). `selftest` writes `selftest.txt` into the data folder and exits 0 without a network.
+- Modules: `paths` (folders, reader migration), `identity` (device key, DPAPI), `botclient` (signed aiohttp), `updater`, `package` (verify / install /
+  rollback / wipe / load / ensure), `worker` (asyncio QThread + `call_ui`), `settings`, `db`, `theme` (tokens -> QSS, `noir.qss`), `ui/` (frame, widgets,
+  shell, statusbar, status_page), `tray`, `hotkey`, `single`, `vrchat`, `main`. The contract with the package: `contracts.py` (frozen, `CONTRACTS_VERSION`).
+- Tests: `tests/vrcn/test_host_*.py` (Linux, offscreen); quality gate `python scripts/check.py --client`. The Windows parts (DPAPI, mutex + event,
+  RegisterHotKey, tray, frameless window on a real desktop, installer migration) can only be tried on Windows.
