@@ -48,7 +48,7 @@ except ImportError:  # started from another folder (tests, tools): the module si
     except ImportError:
         ui = None  # type: ignore[assignment]  # the window is optional (and only exists on Windows)
 
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 UPDATE_PREFIXES = ("https://github.com/SparkTobiachii/NeglectBotDashboard/releases/download/", "https://github.com/SparkTobiachii/NeglectBot/releases/download/", "https://github.com/SparkTobiachii/NeglectBlackBox/releases/download/")
 UPDATE_PREFIX = UPDATE_PREFIXES[0]  # an update is only ever fetched from our own GitHub releases ...
 UPDATE_FROM_BOT = "bot"  # ... or from the bot itself (the repository is private: the bot serves the installer, signed like every other request)
@@ -332,6 +332,8 @@ class Reader:
         self.scav_queue: list[dict] = []
         self.scav_seen: dict[str, str] = {}
         self.scav_sent = 0
+        self.scav_stored: set[str] = set()  # people the bot has taken (they are in its database now): the counter "22/80 in the database" in the window
+        self.scav_new: dict[str, int] = {}  # room -> how many of the people sent from it were NEW to the database (the bot's answer)
 
     def start_replay(self, log_name: str) -> None:
         self.log_name, self.replaying = log_name, True
@@ -354,6 +356,7 @@ class Reader:
             self.room_ids.add(ev["data"].get("id"))
         if kind == "room_enter":
             self.room_ids.clear()
+            self.scav_new = {k: v for k, v in self.scav_new.items() if k == ev["loc"]}  # only the room the person is in is shown
             self.queue.clear()  # an older room that was never flushed is not interesting
             if self.loc:  # no OnLeftRoom line came: the room is left now
                 self.prev_loc, self.prev_track, self.left_at = self.loc, self.track is True, time.time()
@@ -384,16 +387,21 @@ class Reader:
             return
         if len(self.scav_seen) > SCAV_SEEN_MAX:
             self.scav_seen.clear()
+            self.scav_stored &= set(self.parser.present.values())  # the counter of the current room stays right
         self.scav_seen[usr] = name
         if len(self.scav_queue) < SCAV_QUEUE_MAX:
             self.scav_queue.append({"ts": ev.get("ts") or time.time(), "kind": "scavenge", "loc": self.loc, "data": {"usr": usr, "name": name}, "eid": str(ev.get("eid", ""))[:18] + "s"})
 
     def flush_scav(self) -> bool:
         """Send the queued people. Nothing leaves while the person's switch is off or the bot's switch is off (the queue is dropped then)."""
-        if not self.scav_queue or self.replaying:
+        if self.replaying:
             return True
         if not self.scav_on:
-            self.scav_queue.clear()
+            self._scav_drop()
+            return True
+        if self.scav_allowed is not False:
+            self._scav_catch_up()
+        if not self.scav_queue:
             return True
         if self.scav_allowed is None:
             try:
@@ -406,16 +414,46 @@ class Reader:
             self.scav_seen.clear()
             return True
         while self.scav_queue:
-            batch = self.scav_queue[:BATCH]
+            loc = self.scav_queue[0]["loc"]
+            batch = []
+            for ev in self.scav_queue[:BATCH]:  # one room per batch: the bot's "new" count then belongs to that room
+                if ev["loc"] != loc:
+                    break
+                batch.append(ev)
             try:
-                self.api.send(batch)
+                answer = self.api.send(batch)
             except Exception as e:
                 log.info("scavenge: send failed: %s", e)
                 return False
             del self.scav_queue[: len(batch)]
+            self.scav_stored.update(ev["data"]["usr"] for ev in batch)
+            new = answer.get("scavenged") if isinstance(answer, dict) else None
+            if isinstance(new, int) and new > 0:
+                self.scav_new[loc] = self.scav_new.get(loc, 0) + new
             self.scav_sent += len(batch)
             self.sent += len(batch)
         return True
+
+    def _scav_drop(self) -> None:
+        """The person switched Scavenge Mode off: what waits is thrown away, and forgotten, so it is sent when the switch is on again."""
+        for ev in self.scav_queue:
+            self.scav_seen.pop(ev["data"]["usr"], None)
+        self.scav_queue.clear()
+
+    def _scav_catch_up(self) -> None:
+        """People who were already in the room before Scavenge Mode was on (or whose join came while it was off) are queued now."""
+        if not self.loc:
+            return
+        for name, usr in list(self.parser.present.items()):
+            if usr not in self.scav_stored and usr not in self.scav_seen:
+                self._scav({"ts": time.time(), "data": {"usr": usr, "name": name}, "eid": secrets.token_hex(9)})
+
+    def scav_count(self) -> tuple[int, int, int] | None:
+        """(in the database, in the room, new from this room) for the window, or None when not in a room. Only valid usr_ IDs count."""
+        if not self.loc:
+            return None
+        people = {usr for usr in self.parser.present.values() if re.match(bp.USR + r"$", usr or "")}
+        return len(people & self.scav_stored), len(people), self.scav_new.get(self.loc, 0)
 
     def ask(self) -> None:
         try:
@@ -798,7 +836,7 @@ def run_loop(identity: Identity, opened: bool = False, control: Control | None =
                 if control.check_now.is_set():
                     control.check_now.clear()
                     check_in(api, identity, reader, state, folder, control=control, manual=True)
-                control.update(room="", tracked=None, sent=reader.sent)
+                control.update(room="", tracked=None, sent=reader.sent, scav_count=None)
                 continue
             was_paused = False
             reader.scav_on = control.scavenge
@@ -842,7 +880,8 @@ def run_loop(identity: Identity, opened: bool = False, control: Control | None =
                     reader.stop_recording()
                 was_running = running
                 control.update(vrchat=running)
-            control.update(room=reader.parser.world_name if reader.loc else "", tracked=reader.track if reader.loc else None, sent=reader.sent, scavenge=control.scavenge, scav_allowed=reader.scav_allowed)
+            control.update(room=reader.parser.world_name if reader.loc else "", tracked=reader.track if reader.loc else None, sent=reader.sent, scavenge=control.scavenge, scav_allowed=reader.scav_allowed,
+                           scav_count=reader.scav_count())
         except SystemExit:
             raise
         except Exception:

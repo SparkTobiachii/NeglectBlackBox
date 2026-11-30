@@ -62,6 +62,21 @@ def scav_active(snap: dict) -> bool:
     return bool(snap.get("scavenge")) and snap.get("scav_allowed") is not False and not snap.get("paused")
 
 
+def scav_progress(snap: dict) -> tuple[str, str] | None:
+    """(text, tone) of the counter "22/80 in the database": how many people of this room the bot has taken. Full = the next instance can be visited.
+    None while Scavenge Mode does not run or the person is not in a room."""
+    count = snap.get("scav_count")
+    if not scav_active(snap) or not snap.get("room") or not count:
+        return None
+    stored, total, new = (int(x) for x in count)
+    if not total:
+        return "nobody in the room yet", "plain"
+    extra = f", {new} new" if new else ""
+    if stored >= total:
+        return f"{stored}/{total} in the database{extra}: you can hop to the next instance", "ok"
+    return f"{stored}/{total} in the database{extra}", "warn"
+
+
 def headline(snap: dict) -> tuple[str, str, str]:
     """(title, sentence, tone) for the big line at the top of the window: the one thing the person needs to know. tone is ok / warn / bad / plain."""
     server, status, linked = snap.get("server"), snap.get("status"), snap.get("linked")
@@ -122,6 +137,9 @@ def status_rows(snap: dict) -> list[tuple[str, str, str]]:
         rows.append(("Scavenge", "off (switched off in the dashboard)", "plain"))
     else:
         rows.append(("Scavenge", "on: only names and IDs of the people in the room are sent", "ok"))
+    progress = scav_progress(snap)
+    if progress:
+        rows.append(("Collected", *progress))
     rows.append(("Events sent", str(snap.get("sent", 0)), "plain"))
     newest = snap.get("newest")
     rows.append(("Version", f"{snap.get('version', '?')}" + (f"  (newest: {newest})" if newest and newest != snap.get("version") else ""), "plain"))
@@ -617,7 +635,7 @@ class BlackBoxWindow:
         card = tk.Frame(root, bg=SURFACE, highlightbackground=LINE, highlightthickness=1)
         card.pack(fill="x", padx=pad, pady=(14, 0))
         self.rows = []
-        for _ in range(7):  # more slots than rows: the unused ones are hidden
+        for _ in range(9):  # more slots than rows: the unused ones are hidden
             row = tk.Frame(card, bg=SURFACE)
             dot = tk.Label(row, text="●", bg=SURFACE, fg=MUTED, font=(SANS, 9))
             dot.pack(side="left", padx=(16, 10))
@@ -808,7 +826,8 @@ class _DemoControl:
     STATES: ClassVar[list[dict]] = [
         {"server": "ok", "status": "approved", "linked": True, "room": "Just B Club 4.0", "tracked": True, "sent": 305, "ids_allowed": True, "avatar_ids": True, "newest": "0.5.2", "message": "You have the newest version (0.5.2)"},
         {"server": "ok", "status": "approved", "linked": True, "vrchat": False, "sent": 0},
-        {"server": "ok", "status": "approved", "linked": True, "room": "My home", "tracked": False, "sent": 12, "ids_allowed": True, "avatar_ids": False},
+        {"server": "ok", "status": "approved", "linked": True, "room": "My home", "tracked": False, "sent": 12, "ids_allowed": True, "avatar_ids": False, "scav_count": (22, 80, 5)},
+        {"server": "ok", "status": "approved", "linked": True, "room": "The Black Cat", "tracked": False, "sent": 92, "scav_count": (80, 80, 17)},
         {"paused": True, "server": "ok", "status": "approved", "linked": True, "sent": 40},
         {"server": "ok", "status": "pending", "linked": True},
         {"server": "down"},
