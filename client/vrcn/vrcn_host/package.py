@@ -128,7 +128,7 @@ def verify(zip_path: Path, expected_sha256: str | None, pubkey: str | None = Non
         manifest = parse_manifest(zf.read(MANIFEST))
         manifest.sha256 = digest
         key = hv.PKG_PUBKEY if pubkey is None else pubkey
-        if require_signature or key:
+        if require_signature:  # False only for `pkg-selftest --unsigned` of a local zip: the signature is not looked at
             if not key:
                 raise PackageError("this host has no package key: stage 1 only")
             if SIGNATURE not in names:
@@ -350,13 +350,13 @@ async def ensure(bot, paths, hello_package: dict | None, bus=None, pubkey: str |
 def selftest_package(zip_path: Path, pubkey: str | None = None, out=print) -> int:
     """`VRCN.exe pkg-selftest <zip>`: structural checks, signature (when a key is known), then import every module of the package in a temp folder.
     Prints the missing imports; returns 0 when everything imports, 1 when a module failed, 2 when the zip is refused."""
-    key = hv.PKG_PUBKEY if pubkey is None else pubkey
+    key = hv.PKG_PUBKEY if pubkey is None else pubkey  # pubkey "" = `pkg-selftest --unsigned`: a throwaway-signed or unsigned zip, no signature check
     try:
         manifest = verify(Path(zip_path), None, key, require_signature=bool(key))
     except PackageError as e:
         out(f"REFUSED: {e}")
         return 2
-    out(f"package {manifest.version} (min_host {manifest.min_host}, contracts {manifest.contracts}, {len(manifest.files)} files)" + ("" if key else " - signature not checked (no PKG_PUBKEY)"))
+    out(f"package {manifest.version} (min_host {manifest.min_host}, contracts {manifest.contracts}, {len(manifest.files)} files)" + ("" if key else " - signature not checked"))
     failures: list[str] = []
     with tempfile.TemporaryDirectory(prefix="vrcn-pkg-") as tmp:
         root = Path(tmp)

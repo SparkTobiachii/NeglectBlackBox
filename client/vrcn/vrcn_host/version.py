@@ -8,4 +8,4 @@ PKG_PUBKEY        the Ed25519 verify key (base64) of the package signing key `VR
 
 HOST_VERSION = "1.0.0"
 CONTRACTS_VERSION = 1
-PKG_PUBKEY = ""  # base64 Ed25519 verify key of the package signing key - the release verify key goes here (never the seed)
+PKG_PUBKEY = "jEz9J0UvkRjiyXa8xgcfPsQvIkl7Xm/3mw30mpJ+s9Y="  # base64 Ed25519 verify key of the package signing key - the release verify key goes here (never the seed)

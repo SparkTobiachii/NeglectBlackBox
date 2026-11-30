@@ -3,7 +3,8 @@
   run                 what autostart runs (window hidden in the tray when a tray exists)
   show                run, and show the window (when VRCN already runs: ask that copy to show its window)
   selftest            headless (offscreen): identity, theme, shell, database, package store, worker; writes selftest.txt; exit 0 = ok. No network.
-  pkg-selftest <zip>  import every module of a package zip inside this runtime (offscreen); lists what fails. The safety belt of the package workflow.
+  pkg-selftest <zip> [--unsigned]  import every module of a package zip inside this runtime (offscreen); lists what fails. The safety belt of the
+                      package workflow (signature checked against PKG_PUBKEY; --unsigned skips it for local test zips).
   wipe                remove stage 2 (package folder, Neglect database, caches) and exit
   --no-pkg            with run / show: stage 1 only, the package is neither fetched nor loaded
 
@@ -477,14 +478,15 @@ class _Bot:
         return dest
 
 
-def pkg_selftest(zip_path: Path, out=print) -> int:
+def pkg_selftest(zip_path: Path, out=print, unsigned: bool = False) -> int:
+    """`--unsigned` skips the signature check (local test zips signed with a throwaway key); the workflow never passes it."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication
 
     from vrcn_host import package
 
     QApplication.instance() or QApplication([sys.argv[0]])
-    return package.selftest_package(Path(zip_path), out=out)
+    return package.selftest_package(Path(zip_path), pubkey="" if unsigned else None, out=out)
 
 
 def run(paths, mode: str, no_pkg: bool) -> int:
@@ -535,10 +537,11 @@ def main(argv: list[str] | None = None) -> int:
         if mode == "selftest":
             return selftest(paths)
         if mode == "pkg-selftest":
-            if len(args) < 2:
-                print("usage: pkg-selftest <package.vrcnpkg>")
+            rest = [a for a in args[1:] if a != "--unsigned"]
+            if not rest:
+                print("usage: pkg-selftest <package.vrcnpkg> [--unsigned]")
                 return 2
-            return pkg_selftest(Path(args[1]))
+            return pkg_selftest(Path(rest[0]), unsigned="--unsigned" in argv)
         if mode == "wipe":
             from vrcn_host import package
 
