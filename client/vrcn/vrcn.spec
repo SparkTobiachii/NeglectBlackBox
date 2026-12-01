@@ -38,7 +38,7 @@ QT_EXCLUDES = [
 
 PARSER_DIR = HERE.parent.parent / "neglect"  # neglect/blackbox_parse.py: the public log parser the recorder package imports as `blackbox_parse`
 hidden = list(dict.fromkeys(HOST_HIDDEN_IMPORTS + ["blackbox_parse"] + QT_MODULES + collect_submodules("nacl") + collect_submodules("aiohttp") + collect_submodules("pyotp") + ["certifi", "_cffi_backend"]))
-datas = [(str(HERE / "vrcn_host" / "assets"), "vrcn_host/assets"), (str(HERE / "vrcn_host" / "theme" / "noir.qss"), "vrcn_host/theme")]
+datas = [(str(HERE / "vrcn_host" / "assets"), "vrcn_host/assets"), (str(HERE / "vrcn_host" / "assets" / "themes"), "vrcn_host/assets/themes"), (str(HERE / "vrcn_host" / "theme" / "base.qss"), "vrcn_host/theme")]
 datas += collect_data_files("certifi") + collect_data_files("nacl")
 
 a = Analysis(  # noqa: F821

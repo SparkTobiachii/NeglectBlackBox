@@ -102,7 +102,7 @@ class Bus(QObject):
       bot_status(str)              "ok" | "offline" | "pending" | "revoked" | "error" - the last `/app/v1/hello`
       rights_changed(dict)         module -> level (crm_ext.module_levels of the linked person), after every hello that changed them
       package_state(str, str)      state ("none" | "downloading" | "verifying" | "installing" | "loaded" | "wiped" | "error"), package version or error text
-      theme_changed(dict)          the token dict after an appearance change (accent, background)
+      theme_changed(dict)          the resolved token dict after Theme.apply() (mode / base / override / custom QSS change)
       vrchat_running(bool)         VRChat.exe seen / gone (process watch, every few seconds)
     Accounts (B)
       account_switched(dict)       the active account {"id", "display_name", "user_id"} or {} when none is active
@@ -190,15 +190,31 @@ class Settings(Protocol):
 
 @runtime_checkable
 class Theme(Protocol):
-    """The noir design (vrcn_host/theme): the tokens of neglect/web_static/style.css `:root` and the QSS built from them."""
+    """The theme engine (vrcn_host/theme): named base themes with semantic tokens (bg0..bg4, text/text2/text3, accent, ok/warn/danger/info, trust_*,
+    chart1..6, fonts, radii, density), user overrides, a QSS template and a QPalette. RULE: no literal colours in package code - read `color()` /
+    `rgba()` at paint time, use `{token}` templates through `add_qss()` (re-rendered on every theme change) and `role` / `tone` properties base.qss styles.
+    Additions since the first package release are marked (+); they are additive, CONTRACTS_VERSION stays 1."""
 
-    tokens: dict[str, str]  # token name without `--` -> CSS value (theme/tokens.py TOKENS, accent / background may be changed in Appearance)
+    tokens: dict[str, str]  # resolved semantic tokens (Qt-ready strings) + the old noir names (bg, muted, red2, card2, ...) mapped onto them
+    mode: str  # (+) "dark" | "light" | "system"
+    base: str  # (+) the base theme name ("midnight", "daylight", "noir", "amoled")
+    is_dark: bool  # (+) from the luminance of the content background
 
-    def color(self, name: str) -> str: ...  # a token as a Qt-usable colour string (#rrggbb or rgba(...))
+    def color(self, name: str) -> str: ...  # a token as a Qt-usable colour string (#rrggbb or rgba(r, g, b, 0-255))
 
-    def qss(self, extra: str = "") -> str: ...  # the host stylesheet (+ a package `style.qss` with `{token}` placeholders filled in)
+    def rgba(self, name: str, alpha: float) -> str: ...  # (+) the token's colour with another alpha (0..1), as rgba(...)
 
-    def icon(self, name: str) -> str: ...  # path to an .svg of the host (or the given path when it exists)
+    def font(self, role: str = "") -> Any: ...  # (+) a QFont: "" body, "h1", "h2", "section", "mono", "small"
+
+    def metric(self, name: str, default: int = 0) -> int: ...  # (+) a size token in px (radius_md, nav_width, row_height, control_height, pad, ...)
+
+    def qss(self, extra: str = "") -> str: ...  # the host stylesheet + every add_qss template + custom QSS (+ `extra`), `{token}` placeholders filled in
+
+    def add_qss(self, text: str) -> None: ...  # (+) a package QSS template with `{token}` placeholders; rendered afresh on every theme change
+
+    def apply(self, app: Any, bus: Any = None) -> dict[str, str]: ...  # (+) palette + stylesheet + repolish + Bus.theme_changed; returns the tokens
+
+    def icon(self, name: str, colour: str | None = None) -> Any: ...  # path to an .svg of the host (""); with a colour token: a tinted QIcon (+)
 
 
 @runtime_checkable

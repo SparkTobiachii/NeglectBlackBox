@@ -89,7 +89,7 @@ class StatusPage(QWidget):
         head = QHBoxLayout()
         head.addWidget(label("Status", "h1"))
         head.addStretch(1)
-        self.version_pill = Pill(f"host {HOST_VERSION} · contract {CONTRACTS_VERSION}", "gold")
+        self.version_pill = Pill(f"host {HOST_VERSION} · contract {CONTRACTS_VERSION}", "plain")
         head.addWidget(self.version_pill)
         lay.addLayout(head)
         grid = QGridLayout()

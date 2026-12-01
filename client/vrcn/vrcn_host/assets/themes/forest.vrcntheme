@@ -1,0 +1,29 @@
+{
+  "format": "vrcntheme",
+  "version": 1,
+  "name": "Forest",
+  "author": "VRCN",
+  "base": "midnight",
+  "overrides": {
+    "bg0": "#121a14",
+    "bg1": "#18231b",
+    "bg2": "#1d2b21",
+    "bg3": "#253529",
+    "bg4": "#2f4234",
+    "line": "#2d4032",
+    "accent": "#5cb870",
+    "accent_text": "#0f1a12",
+    "info": "#7fb7ff",
+    "text": "#e6efe7",
+    "text2": "#bccbbf",
+    "text3": "#8ea293",
+    "selection": "#355d3f",
+    "chart1": "#5cb870",
+    "chart2": "#a3d977",
+    "chart3": "#f0b232",
+    "chart4": "#7fb7ff",
+    "chart5": "#d98c5f",
+    "chart6": "#c87bff"
+  },
+  "custom_qss": ""
+}

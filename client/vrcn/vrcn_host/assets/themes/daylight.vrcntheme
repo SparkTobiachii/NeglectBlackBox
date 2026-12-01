@@ -1,0 +1,9 @@
+{
+  "format": "vrcntheme",
+  "version": 1,
+  "name": "Daylight",
+  "author": "VRCN",
+  "base": "daylight",
+  "overrides": {},
+  "custom_qss": ""
+}

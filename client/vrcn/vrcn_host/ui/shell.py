@@ -1,9 +1,16 @@
-"""vrcn_host.ui.shell - the main window: left navigation (groups Personal / Neglect / Tools from `ctx.visible_nav()`, the host's Status entry on top),
-a QStackedWidget in the middle with lazily built pages, a right column (the host owns a placeholder; packages add panels with
-`register_right_panel`), the status bar with its five lamps, and toasts from `Bus.alert`.
+"""vrcn_host.ui.shell - the main window in the Discord-like layout: the sidebar (brand header, groups Personal / Neglect / Tools from
+`ctx.visible_nav()` with tinted icons + badges, the host's Status entry on top, the account chip + settings gear in the footer), a QStackedWidget in the
+middle with lazily built pages, a right column (the host owns a placeholder; packages add panels with `register_right_panel`; section headers in caps
+like Discord's member list), the status bar with its five dots, and toasts from `Bus.alert`.
 
 `rebuild()` after every rights change: entries whose `needs` the device lacks disappear (an open page falls back to Status). The last open page is
-remembered in the settings (`host.last_page`). Page factories run once; a factory that raises gives an error page and a toast instead of a crash."""
+remembered in the settings (`host.last_page`). Page factories run once; a factory that raises gives an error page and a toast instead of a crash.
+
+Theme: `MainWindow` listens to `Bus.theme_changed` (`on_theme`): nav / right widths, wallpaper, icon tints follow. `apply_theme()` re-applies the
+whole theme to the application (`ctx.theme.apply(app, ctx.bus)`).
+
+Account chip: `MainWindow.set_account(name, status, pixmap=None)`; the window also publishes it Bus-free as `ctx.set_account` (a plain attribute on the
+AppContext instance, NOT part of the frozen contract) so the accounts package may call `getattr(ctx, "set_account", None)` when the active account changes."""
 
 from __future__ import annotations
 
@@ -11,9 +18,11 @@ import logging
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QStackedWidget, QVBoxLayout, QWidget
 
 from vrcn_host.contracts import AppContext, NavEntry, RightPanel
+from vrcn_host.theme import Theme
 from vrcn_host.ui.frame import FramelessWindow
 from vrcn_host.ui.statusbar import StatusBar
 from vrcn_host.ui.widgets import NavRail, SectionHeader, ToastHost, label
@@ -24,6 +33,12 @@ SETTINGS_KEY = "settings"
 
 
 def _px(theme, name: str, default: int) -> int:
+    metric = getattr(theme, "metric", None)
+    if callable(metric):
+        try:
+            return int(metric(name, default)) or default
+        except Exception:
+            return default
     try:
         return int(str(getattr(theme, "qt_tokens", {}).get(name, default)).rstrip("px"))
     except ValueError:
@@ -44,7 +59,8 @@ class ErrorPage(QWidget):
 
 class MainWindow(FramelessWindow):
     def __init__(self, ctx: AppContext, status_page: QWidget | None = None, logo: str = "", title: str = "VRCN"):
-        super().__init__(title, logo)
+        theme = ctx.theme if isinstance(ctx.theme, Theme) else None
+        super().__init__(title, logo, theme=theme)
         self.ctx = ctx
         self.pages: dict[str, QWidget] = {}
         self.entries: dict[str, NavEntry] = {}
@@ -58,20 +74,21 @@ class MainWindow(FramelessWindow):
         middle.setContentsMargins(0, 0, 0, 0)
         middle.setSpacing(0)
         lay.addLayout(middle, 1)
-        self.nav = NavRail(self.content)
-        self.nav.setFixedWidth(_px(ctx.theme, "nav_width", 220))
+        self.nav = NavRail(self.content, theme=theme, brand=title, logo=logo)
+        self.nav.setFixedWidth(_px(ctx.theme, "nav_width", 232))
         self.nav.selected.connect(self.open_page)
         middle.addWidget(self.nav)
         self.stack = QStackedWidget(self.content)
         middle.addWidget(self.stack, 1)
         self.right = QFrame(self.content)
         self.right.setObjectName("right")
-        self.right.setFixedWidth(_px(ctx.theme, "right_width", 300))
+        self.right.setFixedWidth(_px(ctx.theme, "right_width", 280))
         right_scroll = QScrollArea(self.right)
         right_scroll.setWidgetResizable(True)
+        right_scroll.setFrameShape(QFrame.Shape.NoFrame)
         right_inner = QWidget()
         self.right_layout = QVBoxLayout(right_inner)
-        self.right_layout.setContentsMargins(0, 8, 0, 8)
+        self.right_layout.setContentsMargins(0, 4, 0, 8)
         self.right_layout.setSpacing(4)
         self.right_layout.addStretch(1)
         right_scroll.setWidget(right_inner)
@@ -83,18 +100,26 @@ class MainWindow(FramelessWindow):
         self.placeholder.setWordWrap(True)
         self.placeholder.setContentsMargins(14, 10, 14, 10)
         self.right_layout.insertWidget(0, self.placeholder)
-        self.statusbar = StatusBar(ctx.bus, self.content)
+        self.statusbar = StatusBar(ctx.bus, self.content, theme)
         lay.addWidget(self.statusbar)
         self.toasts = ToastHost(self.stack)
         ctx.bus.alert.connect(self.toasts.alert)
         ctx.bus.rights_changed.connect(lambda _r: self.rebuild())
-        self.nav.add_fixed(STATUS_KEY, "Status", top=True)
-        self.nav.add_fixed(SETTINGS_KEY, "Settings", top=False)
+        ctx.bus.theme_changed.connect(self.on_theme)
+        self.nav.add_fixed(STATUS_KEY, "Status", top=True, icon="home")
+        self.nav.add_fixed(SETTINGS_KEY, "Settings", top=False, icon="settings")
+        self.nav.account.clicked.connect(lambda: self.open_settings("accounts"))
         self.settings_dialog = None
         if status_page is not None:
             self.pages[STATUS_KEY] = status_page
             self.stack.addWidget(status_page)
+        try:
+            ctx.set_account = self.set_account  # type: ignore[attr-defined]  # Bus-free hook for the accounts package (not a contract field)
+        except Exception:
+            log.debug("ctx.set_account hook not set", exc_info=True)
         self.rebuild()
+        if theme is not None:
+            self.root.set_wallpaper(theme.semantic)
         self.resize(1180, 760)
 
     # -- navigation
@@ -110,13 +135,24 @@ class MainWindow(FramelessWindow):
                     badge = str(e.badge(self.ctx) or "")
                 except Exception:
                     log.debug("badge of %s failed", e.key, exc_info=True)
-            rows.append((e.group, e.key, e.label, badge))
+            rows.append((e.group, e.key, e.label, badge, e.icon))
         self.nav.set_entries(rows)
         if self.current_key and self.current_key != STATUS_KEY and self.current_key not in self.entries:
             self.open_page(STATUS_KEY)
         elif self.current_key:
             self.nav.select(self.current_key)
         self.rebuild_right()
+
+    def refresh_badges(self) -> None:
+        """Re-evaluate every `badge(ctx)` without rebuilding the nav."""
+        for key, e in self.entries.items():
+            btn = self.nav.buttons.get(key)
+            if btn is None or e.badge is None:
+                continue
+            try:
+                btn.set_badge(str(e.badge(self.ctx) or ""))
+            except Exception:
+                log.debug("badge of %s failed", key, exc_info=True)
 
     def visible_panels(self) -> list[RightPanel]:
         return sorted((p for p in self.ctx.right_panels if self.ctx.has(*p.needs)), key=lambda p: (p.order, p.key))
@@ -194,6 +230,11 @@ class MainWindow(FramelessWindow):
     def page_keys(self) -> list[str]:
         return [STATUS_KEY, *self.entries]  # the Settings entry opens a dialog, not a page
 
+    # -- account chip
+    def set_account(self, name: str, status: str = "", pixmap: QPixmap | None = None) -> None:
+        """The footer chip: display name, a presence word (+ optional text, e.g. "online - in Blackbox Lounge"), an avatar pixmap."""
+        self.nav.set_account(name, status, pixmap)
+
     # -- window
     def toggle_visible(self) -> None:
         if self.isVisible() and not self.isMinimized():
@@ -207,11 +248,24 @@ class MainWindow(FramelessWindow):
         self.activateWindow()
 
     def apply_theme(self) -> None:
+        """Re-apply the whole theme (palette, stylesheet, repolish, Bus) - after a package added QSS templates or the user changed the theme."""
         from PySide6.QtWidgets import QApplication
 
         inst = QApplication.instance()
-        if inst is not None and hasattr(inst, "setStyleSheet"):
-            inst.setStyleSheet(self.ctx.theme.qss())  # type: ignore[attr-defined]
+        theme = self.ctx.theme
+        apply = getattr(theme, "apply", None)
+        if callable(apply):
+            apply(inst, self.ctx.bus)
+        elif inst is not None and hasattr(inst, "setStyleSheet"):
+            inst.setStyleSheet(theme.qss())  # type: ignore[attr-defined]
+
+    def on_theme(self, tokens: dict) -> None:
+        self.nav.setFixedWidth(_px(self.ctx.theme, "nav_width", 232))
+        self.right.setFixedWidth(_px(self.ctx.theme, "right_width", 280))
+        self.nav.on_theme(tokens)
+        self.titlebar.retint()
+        theme = self.ctx.theme
+        self.root.set_wallpaper(theme.semantic if isinstance(theme, Theme) else tokens)
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)

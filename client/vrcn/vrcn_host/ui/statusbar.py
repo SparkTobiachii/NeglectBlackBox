@@ -1,10 +1,12 @@
-"""vrcn_host.ui.statusbar - the bottom bar with five lamps (VRChat, API, socket, bot, recorder), driven by Bus signals, plus a short message."""
+"""vrcn_host.ui.statusbar - the bottom bar with five round state dots (VRChat, API, socket, bot, recorder) with labels and tooltips, driven by Bus
+signals, plus a short message on the right. Dot colours come from the theme at paint time (`Lamp`)."""
 
 from __future__ import annotations
 
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
 
 from vrcn_host.contracts import Bus
+from vrcn_host.theme import Theme
 from vrcn_host.ui.widgets import Lamp
 
 LAMPS: tuple[tuple[str, str], ...] = (("vrchat", "VRChat"), ("api", "API"), ("ws", "Socket"), ("bot", "Bot"), ("recorder", "Recorder"))
@@ -24,24 +26,27 @@ def lamp_state(name: str, value: object) -> str:
 
 
 class StatusBar(QFrame):
-    def __init__(self, bus: Bus | None = None, parent: QWidget | None = None):
+    def __init__(self, bus: Bus | None = None, parent: QWidget | None = None, theme: Theme | None = None):
         super().__init__(parent)
         self.setObjectName("statusbar")
-        self.setFixedHeight(30)
+        self.setFixedHeight(28)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(12, 0, 12, 0)
         lay.setSpacing(6)
         self.lamps: dict[str, Lamp] = {}
+        self.labels: dict[str, QLabel] = {}
         self.texts: dict[str, str] = {}
         for key, text in LAMPS:
-            lamp = Lamp("off", self)
+            lamp = Lamp("off", self, 8, theme)
             lamp.setToolTip(f"{text}: -")
             lab = QLabel(text, self)
             lab.setObjectName("statustext")
+            lab.setToolTip(f"{text}: -")
             lay.addWidget(lamp)
             lay.addWidget(lab)
-            lay.addSpacing(8)
+            lay.addSpacing(10)
             self.lamps[key] = lamp
+            self.labels[key] = lab
         lay.addStretch(1)
         self.message = QLabel("", self)
         self.message.setObjectName("statustext")
@@ -52,6 +57,7 @@ class StatusBar(QFrame):
             bus.ws_status.connect(lambda v: self.set("ws", v))
             bus.bot_status.connect(lambda v: self.set("bot", v))
             bus.recorder_status.connect(lambda v: self.set("recorder", v))
+            bus.theme_changed.connect(self.on_theme)
 
     def set(self, name: str, value: object) -> None:
         lamp = self.lamps.get(name)
@@ -61,9 +67,14 @@ class StatusBar(QFrame):
         text = dict(LAMPS)[name]
         self.texts[name] = ("running" if value else "not running") if name == "vrchat" else str(value)
         lamp.setToolTip(f"{text}: {self.texts[name]}")
+        self.labels[name].setToolTip(f"{text}: {self.texts[name]}")
 
     def say(self, text: str) -> None:
         self.message.setText(text)
+
+    def on_theme(self, _tokens: dict) -> None:
+        for lamp in self.lamps.values():
+            lamp.update()
 
 
 __all__ = ["LAMPS", "STATES", "StatusBar", "lamp_state"]

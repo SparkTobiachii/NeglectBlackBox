@@ -1,0 +1,32 @@
+{
+  "format": "vrcntheme",
+  "version": 1,
+  "name": "Mocha",
+  "author": "VRCN",
+  "base": "midnight",
+  "overrides": {
+    "bg0": "#1e1e2e",
+    "bg1": "#181825",
+    "bg2": "#1e1e2e",
+    "bg3": "#313244",
+    "bg4": "#45475a",
+    "line": "#313244",
+    "accent": "#f38ba8",
+    "accent_text": "#1e1e2e",
+    "ok": "#a6e3a1",
+    "warn": "#f9e2af",
+    "danger": "#f38ba8",
+    "info": "#89b4fa",
+    "text": "#cdd6f4",
+    "text2": "#bac2de",
+    "text3": "#a6adc8",
+    "selection": "#585b70",
+    "chart1": "#89b4fa",
+    "chart2": "#a6e3a1",
+    "chart3": "#f9e2af",
+    "chart4": "#f38ba8",
+    "chart5": "#cba6f7",
+    "chart6": "#fab387"
+  },
+  "custom_qss": ""
+}

@@ -1,0 +1,9 @@
+{
+  "format": "vrcntheme",
+  "version": 1,
+  "name": "AMOLED",
+  "author": "VRCN",
+  "base": "amoled",
+  "overrides": {},
+  "custom_qss": ""
+}

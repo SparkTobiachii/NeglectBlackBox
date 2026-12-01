@@ -1,0 +1,9 @@
+{
+  "format": "vrcntheme",
+  "version": 1,
+  "name": "Noir",
+  "author": "VRCN",
+  "base": "noir",
+  "overrides": {},
+  "custom_qss": ""
+}

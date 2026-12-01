@@ -2,7 +2,8 @@
 
   run                 what autostart runs (window hidden in the tray when a tray exists)
   show                run, and show the window (when VRCN already runs: ask that copy to show its window)
-  selftest            headless (offscreen): identity, theme, shell, database, package store, worker; writes selftest.txt; exit 0 = ok. No network.
+  selftest            headless (offscreen): identity, theme (QSS of every built-in theme), shell, database, package store, worker; writes selftest.txt;
+                      exit 0 = ok. No network.
   pkg-selftest <zip> [--unsigned]  import every module of a package zip inside this runtime (offscreen); lists what fails. The safety belt of the
                       package workflow (signature checked against PKG_PUBKEY; --unsigned skips it for local test zips).
   wipe                remove stage 2 (package folder, Neglect database, caches) and exit
@@ -95,7 +96,7 @@ class Host:
         self.app, self.paths, self.identity, self.no_pkg, self.show_first = app, paths, identity, no_pkg, show
         self.open_browser = open_browser
         self.settings = JsonSettings(paths.settings_file, {"host.hotkey": "ctrl+shift+n"})
-        self.theme = Theme()
+        self.theme = Theme().load(self.settings)  # theme.mode / base / overrides / custom_qss BEFORE the first apply
         self.bus = Bus()
         self.worker = AsyncWorker()
         self.invoker = UiInvoker()
@@ -123,8 +124,7 @@ class Host:
         from vrcn_host.ui.status_page import StatusPage
         from vrcn_host.vrchat import VrChatWatch
 
-        self.app.setStyleSheet(self.theme.qss())
-        self.bus.theme_changed.connect(lambda _t: self.app.setStyleSheet(self.theme.qss()))
+        self.theme.apply(self.app, self.bus)  # palette + stylesheet + repolish; theme changes go through Theme.apply (which emits theme_changed)
         self.worker.start_and_wait()
         logo = str(assets_dir() / "logo.png")
         self.status_page = StatusPage(self.state, self.bus, self.paths.log_file, on_check=self.check_now, open_url=self.open_browser)
@@ -419,11 +419,17 @@ def selftest(paths, out=print) -> int:
             app = QApplication.instance() or QApplication([sys.argv[0]])
             warnings: list[str] = []
             qInstallMessageHandler(lambda _mode, _ctx, msg: warnings.append(msg))
+            from vrcn_host.theme import THEMES
+
+            for name in THEMES:  # every built-in theme renders a QSS Qt parses without a warning
+                warnings.clear()
+                app.setStyleSheet(Theme(base=name).qss())  # type: ignore[attr-defined]
+                app.processEvents()
+                bad = [w for w in warnings if "stylesheet" in w.lower() or "unknown property" in w.lower()]
+                if bad:
+                    problems.append(f"qss {name}: " + bad[0][:120])
             theme = Theme()
-            app.setStyleSheet(theme.qss())  # type: ignore[attr-defined]
-            bad = [w for w in warnings if "stylesheet" in w.lower() or "unknown property" in w.lower()]
-            if bad:
-                problems.append("qss: " + bad[0][:120])
+            theme.apply(app)
             for name in ("logo.png", "logo.ico", "wizard.bmp"):
                 if not (assets_dir() / name).exists():
                     problems.append(f"asset {name}")

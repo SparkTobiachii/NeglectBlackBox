@@ -1,0 +1,28 @@
+{
+  "format": "vrcntheme",
+  "version": 1,
+  "name": "Rose",
+  "author": "VRCN",
+  "base": "daylight",
+  "overrides": {
+    "bg0": "#f3e4e8",
+    "bg1": "#faf0f3",
+    "bg2": "#fff8fa",
+    "bg3": "#f7e8ed",
+    "bg4": "#efd9e1",
+    "line": "#e6cfd7",
+    "accent": "#d04a7a",
+    "info": "#7a5af5",
+    "text": "#3a2a30",
+    "text2": "#5e4850",
+    "text3": "#8a7079",
+    "selection": "#eac6d3",
+    "chart1": "#d04a7a",
+    "chart2": "#7a5af5",
+    "chart3": "#e0a030",
+    "chart4": "#2f9e8f",
+    "chart5": "#c2286c",
+    "chart6": "#6d8bd6"
+  },
+  "custom_qss": ""
+}

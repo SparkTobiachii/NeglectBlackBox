@@ -1,0 +1,9 @@
+{
+  "format": "vrcntheme",
+  "version": 1,
+  "name": "Midnight",
+  "author": "VRCN",
+  "base": "midnight",
+  "overrides": {},
+  "custom_qss": ""
+}

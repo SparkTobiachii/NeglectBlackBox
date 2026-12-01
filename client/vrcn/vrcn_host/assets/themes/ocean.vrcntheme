@@ -1,0 +1,28 @@
+{
+  "format": "vrcntheme",
+  "version": 1,
+  "name": "Ocean",
+  "author": "VRCN",
+  "base": "midnight",
+  "overrides": {
+    "bg0": "#0f1923",
+    "bg1": "#15222e",
+    "bg2": "#1a2a38",
+    "bg3": "#213445",
+    "bg4": "#2a4056",
+    "line": "#2b3f52",
+    "accent": "#2bb3c0",
+    "info": "#5aa9ff",
+    "text": "#e3edf5",
+    "text2": "#b6c6d4",
+    "text3": "#86a0b3",
+    "selection": "#2f5570",
+    "chart1": "#2bb3c0",
+    "chart2": "#5aa9ff",
+    "chart3": "#64d99a",
+    "chart4": "#f0b232",
+    "chart5": "#c87bff",
+    "chart6": "#ff8a65"
+  },
+  "custom_qss": ""
+}

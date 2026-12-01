@@ -38,11 +38,21 @@ The host lives in the **public** repository `ztvx/NeglectBlackBox` (`client/vrcn
 4. Hosts install only a version newer than theirs, only from the bot (signed request) or `github.com/ztvx/NeglectBlackBox/releases/download/` (the old
    SparkTobiachii folders stay accepted), and only when the SHA-256 matches.
 
+## Themes
+- Discord-like look, dark and light. Built-in base themes: Midnight (default), Daylight, Noir, AMOLED; presets with overrides in
+  `vrcn_host/assets/themes/*.vrcntheme` (Ocean, Forest, Rose, Mocha, ...). Settings -> General: Mode (Dark / Light / Like Windows) and Theme; the
+  Appearance page (Neglect package) changes every colour, font, radius, density, the wallpaper and custom QSS live.
+- Own themes: a `.vrcntheme` JSON file (`{"format": "vrcntheme", "name": "...", "author": "...", "base": "midnight", "overrides": {"accent": "#2bb3c0"},
+  "custom_qss": ""}`) in `%APPDATA%\VRCN\themes\`; it appears in the Theme list. Token names: `vrcn_host/theme/themes.py` (`KEYS`); the custom QSS
+  may use `{token}` placeholders. Export / import from the Appearance page.
+- For developers: `Theme.apply(app, bus)` sets palette + stylesheet and emits `Bus.theme_changed`; widgets never hold literal colours
+  (`tests/vrcn/test_no_hardcoded_colours.py`). Screenshots of every page in dark and light: `python -m tests.vrcn.screenshots <out_dir>`.
+
 ## Developing
 - `python -m vrcn_host.main run | show | selftest | pkg-selftest <zip> | wipe [--no-pkg]` from `client/vrcn` (needs `requirements-client.txt`; Linux:
   `QT_QPA_PLATFORM=offscreen` for the headless modes). `selftest` writes `selftest.txt` into the data folder and exits 0 without a network.
 - Modules: `paths` (folders, reader migration), `identity` (device key, DPAPI), `botclient` (signed aiohttp), `updater`, `package` (verify / install /
-  rollback / wipe / load / ensure), `worker` (asyncio QThread + `call_ui`), `settings`, `db`, `theme` (tokens -> QSS, `noir.qss`), `ui/` (frame, widgets,
+  rollback / wipe / load / ensure), `worker` (asyncio QThread + `call_ui`), `settings`, `db`, `theme` (theme engine: `themes.py` base themes, `base.qss`, `.vrcntheme` presets, tinted icons), `ui/` (frame, widgets,
   shell, statusbar, status_page), `tray`, `hotkey`, `single`, `vrchat`, `main`. The contract with the package: `contracts.py` (frozen, `CONTRACTS_VERSION`).
 - Tests: `tests/vrcn/test_host_*.py` (Linux, offscreen); quality gate `python scripts/check.py --client`. The Windows parts (DPAPI, mutex + event,
   RegisterHotKey, tray, frameless window on a real desktop, installer migration) can only be tried on Windows.
