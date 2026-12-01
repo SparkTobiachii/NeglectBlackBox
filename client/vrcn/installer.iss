@@ -85,7 +85,7 @@ begin
   RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'NeglectBlackBox');
   Shortcut := ExpandConstant('{userdesktop}\VRChat (Black Box).url');
   if FileExists(Shortcut) then DeleteFile(Shortcut);
-  Shortcut := GetEnv('USERPROFILE') + '\OneDrive\Desktop\VRChat (Black Box).url';  { no {userprofile} constant in Inno Setup }
+  Shortcut := GetEnv('USERPROFILE') + '\OneDrive\Desktop\VRChat (Black Box).url';
   if FileExists(Shortcut) then DeleteFile(Shortcut);
   DeleteFile(ExpandConstant('{userprograms}\Neglect Black Box.lnk'));
   DeleteFile(ExpandConstant('{userprograms}\VRChat (Black Box).lnk'));
