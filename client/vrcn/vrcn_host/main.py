@@ -63,6 +63,11 @@ def _setup_logging(paths) -> None:
 
 
 def assets_dir() -> Path:
+    """The bundled assets. In the frozen exe this file is the ENTRY script (next to VRCN.exe), while the datas live under `_internal`
+    (`sys._MEIPASS`), so the folder is taken from there."""
+    base = getattr(sys, "_MEIPASS", None)
+    if base:
+        return Path(base) / "vrcn_host" / "assets"
     return Path(__file__).resolve().parent / "assets"
 
 
