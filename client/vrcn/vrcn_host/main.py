@@ -404,6 +404,12 @@ def selftest(paths, out=print) -> int:
                 pass
         except Exception as e:
             problems.append(f"package ({type(e).__name__}: {e})")
+        try:  # host 1.2.0 bundles pyopenvr + openvr_api.dll (SteamVR alert notifications of the package); the call works without SteamVR
+            import openvr  # type: ignore[import-untyped]
+
+            openvr.isRuntimeInstalled()
+        except Exception as e:
+            problems.append(f"openvr ({type(e).__name__}: {e})")
         try:
             from PySide6.QtCore import qInstallMessageHandler
             from PySide6.QtWidgets import QApplication

@@ -1,0 +1,33 @@
+{
+  "format": "vrcntheme",
+  "version": 1,
+  "name": "Crimson",
+  "author": "VRCN",
+  "base": "vrcn_noir",
+  "overrides": {
+    "bg0": "#0a0506",
+    "bg1": "#140809",
+    "bg2": "#0e0607",
+    "bg3": "#1d0c0e",
+    "bg4": "#2b1114",
+    "line": "#3a1a1e",
+    "text": "#f7eeee",
+    "text2": "#cdb9ba",
+    "text3": "#977f81",
+    "accent": "#d0121f",
+    "accent_hover": "#ec2a37",
+    "selection": "#5a0d15",
+    "chart1": "#d0121f",
+    "chart2": "#f0a03a",
+    "chart3": "#3fb97a",
+    "chart4": "#7d8cff",
+    "chart5": "#ff6a75",
+    "chart6": "#c4bcb4",
+    "bg_gradient": "on",
+    "bg_gradient_strength": "0.8",
+    "glass_opacity": "0.6",
+    "glass_highlight": "0.45",
+    "glow_strength": "0.75"
+  },
+  "custom_qss": ""
+}

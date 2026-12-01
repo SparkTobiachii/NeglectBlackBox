@@ -49,9 +49,10 @@ def hotkey_label(text: str) -> str:
 class GlobalHotkey(QAbstractNativeEventFilter):
     """`start()` registers the key and installs the filter; `stop()` undoes both. `active` says whether the key is registered right now."""
 
-    def __init__(self, text: str, callback: Callable[[], None]):
+    def __init__(self, text: str, callback: Callable[[], None], hotkey_id: int = HOTKEY_ID):
         super().__init__()
         self.text, self.callback = text or DEFAULT_HOTKEY, callback
+        self.hotkey_id = int(hotkey_id)  # host 1.3.0: more than one global key (the package's session panel uses its own id)
         self.active = False
         self._installed = False
 
@@ -65,7 +66,7 @@ class GlobalHotkey(QAbstractNativeEventFilter):
         import ctypes
 
         user32 = getattr(ctypes, "windll").user32  # noqa: B009
-        if not user32.RegisterHotKey(None, HOTKEY_ID, parsed[0] | MOD_NOREPEAT, parsed[1]):
+        if not user32.RegisterHotKey(None, self.hotkey_id, parsed[0] | MOD_NOREPEAT, parsed[1]):
             log.info("hotkey %s could not be registered (used by another program?)", self.text)
             return False
         app = QCoreApplication.instance()
@@ -79,7 +80,7 @@ class GlobalHotkey(QAbstractNativeEventFilter):
         if sys.platform == "win32" and self.active:
             import ctypes
 
-            getattr(ctypes, "windll").user32.UnregisterHotKey(None, HOTKEY_ID)  # noqa: B009
+            getattr(ctypes, "windll").user32.UnregisterHotKey(None, self.hotkey_id)  # noqa: B009
         app = QCoreApplication.instance()
         if app is not None and self._installed:
             app.removeNativeEventFilter(self)
@@ -100,7 +101,7 @@ class GlobalHotkey(QAbstractNativeEventFilter):
                 msg = wintypes.MSG.from_address(int(message))
             except (TypeError, ValueError):
                 return False, 0
-            if msg.message == WM_HOTKEY and msg.wParam == HOTKEY_ID:
+            if msg.message == WM_HOTKEY and msg.wParam == self.hotkey_id:
                 try:
                     self.callback()
                 except Exception:

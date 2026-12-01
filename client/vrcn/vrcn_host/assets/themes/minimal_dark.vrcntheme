@@ -1,0 +1,32 @@
+{
+  "format": "vrcntheme",
+  "version": 1,
+  "name": "Minimal Dark",
+  "author": "VRCN",
+  "base": "vrcn_noir",
+  "overrides": {
+    "bg0": "#111113",
+    "bg1": "#141416",
+    "bg2": "#141416",
+    "bg3": "#1b1b1e",
+    "bg4": "#232327",
+    "line": "#2a2a2e",
+    "text": "#ededef",
+    "text2": "#b0b0b6",
+    "text3": "#7c7c84",
+    "accent": "#e5484d",
+    "accent_hover": "#ef6a6e",
+    "selection": "#3a1d20",
+    "bg_gradient": "off",
+    "glass_opacity": "1",
+    "glass_highlight": "0",
+    "glass_border": "0.4",
+    "glow_strength": "0.15",
+    "anim_speed": "fast",
+    "radius_sm": "6px",
+    "radius_md": "8px",
+    "radius_lg": "10px",
+    "window_radius": "8px"
+  },
+  "custom_qss": ""
+}

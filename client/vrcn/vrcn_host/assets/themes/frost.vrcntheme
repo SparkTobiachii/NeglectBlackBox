@@ -1,0 +1,33 @@
+{
+  "format": "vrcntheme",
+  "version": 1,
+  "name": "Frost",
+  "author": "VRCN",
+  "base": "vrcn_light",
+  "overrides": {
+    "bg0": "#e6edf4",
+    "bg1": "#f1f5f9",
+    "bg2": "#f7fafc",
+    "bg3": "#ffffff",
+    "bg4": "#e3eaf2",
+    "line": "#d3dde8",
+    "text": "#14202c",
+    "text2": "#3d4c5c",
+    "text3": "#6a7a8b",
+    "accent": "#2f78c0",
+    "selection": "#c9def3",
+    "chart1": "#2f78c0",
+    "chart2": "#7a5af5",
+    "chart3": "#1f8b6c",
+    "chart4": "#c58a1a",
+    "chart5": "#d04a7a",
+    "chart6": "#4aa8b8",
+    "bg_gradient": "on",
+    "bg_gradient_color": "#7fb2e6",
+    "bg_gradient_strength": "0.6",
+    "glass_opacity": "0.6",
+    "glass_highlight": "0.9",
+    "glass_blur": "20"
+  },
+  "custom_qss": ""
+}

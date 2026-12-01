@@ -6,15 +6,22 @@ Qt 6), a fallback that moves the window by hand.
 theme's wallpaper (`bg_image` + `bg_image_opacity` / `bg_image_blur` / `bg_image_fit` fill | fit | tile) under everything: `set_wallpaper(tokens)`.
 The blur is a one-off QGraphicsBlurEffect render of the source image (cached per path + radius, source scaled to <= 1600 px first), so a blurred
 wallpaper costs one render at load, not one per paint. On Windows the native frame is gone (Qt.FramelessWindowHint); the taskbar button and Alt+Tab
-stay. The real look (DPI, snapping) can only be judged on Windows - offscreen tests only build and show it."""
+stay. The real look (DPI, snapping) can only be judged on Windows - offscreen tests only build and show it.
+
+Host 1.2.0: under the wallpaper `RootWidget` paints the theme's gradient (`bg_gradient` on: a soft accent glow top left + a fainter one bottom right
+over bg2, `bg_gradient_strength`), composed ONCE per resize / theme change into a cached pixmap. Qt has no live backdrop blur, so `backdrop()` is a
+blurred copy of that composition (downscaled, QGraphicsBlurEffect, cached); `paint_glass(widget, painter, ...)` lets a glass surface (sidebar, right
+column, title / status bar, glass cards) draw its crop of it, then a tint (`glass_bg` / `glass_card`) and a soft 1 px edge (`glass_line`)."""
 
 from __future__ import annotations
 
 import logging
+import platform
+import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, Qt
-from PySide6.QtGui import QMouseEvent, QPainter, QPixmap
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt
+from PySide6.QtGui import QMouseEvent, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton, QVBoxLayout, QWidget
 
 from vrcn_host.theme import Theme
@@ -22,6 +29,9 @@ from vrcn_host.theme import Theme
 log = logging.getLogger("vrcn.frame")
 EDGE = 8
 WALLPAPER_MAX = 1600
+SHADOW = 12  # px of soft shadow around the rounded window (Windows 10 / Linux; 0 while maximised)
+BACKDROP_SCALE = 6  # the glass backdrop is blurred at 1/6 size (cheap, and the blur hides the scaling)
+BACKDROP_BLUR = 10
 _BLUR_CACHE: dict[tuple[str, int], QPixmap] = {}
 
 
@@ -61,18 +71,28 @@ def blurred_pixmap(path: str, radius: int) -> QPixmap:
 
 
 class RootWidget(QWidget):
-    """`QWidget#root`: the stylesheet paints bg2, then the wallpaper (if any) with opacity on top; everything else sits above it."""
+    """`QWidget#root`: bg2, the theme gradient, the wallpaper (if any) with opacity - composed once into `_bg` (per size + theme), then the rest of
+    the UI above it. `backdrop()` is the blurred copy glass surfaces paint (see `paint_glass`)."""
 
-    def __init__(self, parent: QWidget | None = None):
+    def __init__(self, parent: QWidget | None = None, theme: Theme | None = None):
         super().__init__(parent)
         self.setObjectName("root")
         self.setMouseTracking(True)
+        self._theme = theme
         self.wallpaper: QPixmap | None = None
         self.opacity = 1.0
         self.fit = "fill"
+        self.gradient = False
+        self.strength = 0.5
+        self._bg: QPixmap | None = None
+        self._backdrop: QPixmap | None = None
+
+    @property
+    def theme(self) -> Theme:
+        return self._theme if self._theme is not None else Theme.current()
 
     def set_wallpaper(self, tokens: dict) -> None:
-        """From the resolved theme tokens: bg_image (path), bg_image_opacity (0..1), bg_image_blur (px), bg_image_fit."""
+        """From the resolved theme tokens: bg_image (path), bg_image_opacity (0..1), bg_image_blur (px), bg_image_fit, bg_gradient, bg_gradient_strength."""
         path = str(tokens.get("bg_image") or "")
         try:
             self.opacity = max(0.0, min(1.0, float(tokens.get("bg_image_opacity", 1) or 1)))
@@ -83,20 +103,66 @@ class RootWidget(QWidget):
         except ValueError:
             blur = 0
         self.fit = str(tokens.get("bg_image_fit") or "fill")
+        self.gradient = str(tokens.get("bg_gradient") or "off") == "on"
+        try:
+            self.strength = max(0.0, min(1.0, float(tokens.get("bg_gradient_strength", 0.5) or 0)))
+        except (TypeError, ValueError):
+            self.strength = 0.5
         self.wallpaper = blurred_pixmap(path, blur) if path and Path(path).is_file() else None
         if self.wallpaper is not None and self.wallpaper.isNull():
             self.wallpaper = None
-        self.update()
+        self.invalidate()
 
-    def paintEvent(self, e) -> None:
-        super().paintEvent(e)
+    def invalidate(self) -> None:
+        self._bg = None
+        self._backdrop = None
+        self.update()
+        for w in self.findChildren(QWidget):
+            if getattr(w, "glass", False):
+                w.update()
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._bg = None
+        self._backdrop = None
+
+    def compose(self) -> QPixmap:
+        """bg2 + gradient + wallpaper at the widget's size (device pixels), cached until the next resize / theme change."""
+        if self._bg is not None and self._bg.size() == self.size() * self.devicePixelRatioF():
+            return self._bg
+        dpr = self.devicePixelRatioF()
+        w, h = max(1, self.width()), max(1, self.height())
+        pix = QPixmap(int(w * dpr), int(h * dpr))
+        pix.setDevicePixelRatio(dpr)
+        t = self.theme
+        pix.fill(t.qcolor("bg2"))
+        p = QPainter(pix)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        if self.gradient and self.strength > 0:
+            self._paint_gradient(p, w, h)
+        if self.wallpaper is not None:
+            self._paint_wallpaper(p, QRect(0, 0, w, h))
+        p.end()
+        self._bg = pix
+        return pix
+
+    def _paint_gradient(self, p: QPainter, w: int, h: int) -> None:
+        t, s = self.theme, self.strength
+        big = max(w, h)
+        for cx, cy, radius, alpha in ((w * 0.16, -h * 0.12, big * 0.85, 0.42 * s), (w * 1.02, h * 1.08, big * 0.7, 0.22 * s), (w * 0.55, h * 0.45, big * 0.6, 0.06 * s)):
+            g = QRadialGradient(QPointF(cx, cy), radius)
+            g.setColorAt(0.0, t.qcolor("bg_gradient_color", alpha))
+            g.setColorAt(0.55, t.qcolor("bg_gradient_color", alpha * 0.35))
+            g.setColorAt(1.0, t.qcolor("bg_gradient_color", 0.0))
+            p.fillRect(QRectF(0, 0, w, h), g)
+
+    def _paint_wallpaper(self, p: QPainter, r: QRect) -> None:
         pix = self.wallpaper
         if pix is None:
             return
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.save()
         p.setOpacity(self.opacity)
-        r = self.rect()
         if self.fit == "tile":
             p.drawTiledPixmap(r, pix)
         elif self.fit == "fit":
@@ -105,14 +171,243 @@ class RootWidget(QWidget):
         else:  # fill: cover, centred crop
             scaled = pix.scaled(r.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
             p.drawPixmap((r.width() - scaled.width()) // 2, (r.height() - scaled.height()) // 2, scaled)
+        p.restore()
+
+    def backdrop(self) -> QPixmap:
+        """The composition blurred (for glass surfaces), in LOGICAL pixels of this widget's size; cached."""
+        if self._backdrop is not None and self._backdrop.size() == self.size():
+            return self._backdrop
+        bg = self.compose()
+        small = bg.scaled(max(1, self.width() // BACKDROP_SCALE), max(1, self.height() // BACKDROP_SCALE), Qt.AspectRatioMode.IgnoreAspectRatio,
+                          Qt.TransformationMode.SmoothTransformation)
+        small.setDevicePixelRatio(1.0)
+        blurred = _blur(small, self.theme.metric("glass_blur", BACKDROP_BLUR) / BACKDROP_SCALE * 2)
+        self._backdrop = blurred.scaled(self.size(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        return self._backdrop
+
+    def window_radius(self) -> float:
+        """The outer corner radius this root paints: the theme's `window_radius` while the window draws its own rounding (translucent, not
+        maximised), else 0."""
+        win = self.window()
+        if not getattr(win, "rounded", False) or win.isMaximized() or win.isFullScreen():
+            return 0.0
+        return float(self.theme.metric("window_radius", 10))
+
+    def outline(self) -> QPainterPath:
+        path = QPainterPath()
+        radius = self.window_radius()
+        if radius > 0:
+            path.addRoundedRect(QRectF(self.rect()), radius, radius)
+        else:
+            path.addRect(QRectF(self.rect()))
+        return path
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        path = self.outline()
+        p.setClipPath(path)
+        p.drawPixmap(0, 0, self.compose())
+        p.setClipping(False)
+        if self.window_radius() > 0:  # the window's own 1 px edge (Windows 10 / Linux; Windows 11 draws its own)
+            p.setPen(QPen(self.theme.qcolor("glass_line" if self.theme.is_dark else "line"), 1))
+            p.drawPath(path.translated(0.5, 0.5))
         p.end()
 
 
-class TitleBar(QFrame):
-    """Logo + title on the left, three flat window buttons on the right. A double click toggles maximise; a press starts a system move."""
+class ShadowFrame(QWidget):
+    """The transparent margin around the rounded window (Windows 10 / Linux): a soft shadow, so the window floats. A barely visible base keeps the
+    margin clickable on Windows (fully transparent pixels of a layered window let clicks through), which is where the edges resize the window."""
+
+    def __init__(self, parent: QWidget | None = None, theme: Theme | None = None):
+        super().__init__(parent)
+        self._theme = theme
+        self.setMouseTracking(True)
+
+    def paintEvent(self, e) -> None:
+        win = self.window()
+        m = SHADOW if getattr(win, "rounded", False) and not (win.isMaximized() or win.isFullScreen()) else 0
+        if m <= 0:
+            return
+        t = self._theme if self._theme is not None else Theme.current()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), t.qcolor("shadow", 1 / 255))
+        radius = t.metric("window_radius", 10)
+        for i in range(m):  # outer rings faint, inner rings darker
+            a = 0.22 * ((i + 1) / m) ** 2
+            path = QPainterPath()
+            path.addRoundedRect(QRectF(self.rect()).adjusted(i, i + 2, -i, -i + 2), radius + m - i, radius + m - i)
+            p.fillPath(path, t.qcolor("shadow", a / m * 3))
+        p.end()
+
+
+def windows_build() -> int:
+    if sys.platform != "win32":
+        return 0
+    try:
+        return int(platform.version().split(".")[-1])
+    except (ValueError, IndexError):
+        return 0
+
+
+def dwm_round_corners(widget: QWidget) -> bool:
+    """Windows 11 (build >= 22000): ask the DWM to round the window corners (DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND); the system keeps its
+    shadow, snapping and the 1 px border. False elsewhere / when the call fails."""
+    if windows_build() < 22000:
+        return False
+    try:
+        import ctypes
+
+        pref = ctypes.c_int(2)  # DWMWCP_ROUND
+        hr = ctypes.windll.dwmapi.DwmSetWindowAttribute(int(widget.winId()), 33, ctypes.byref(pref), ctypes.sizeof(pref))  # type: ignore[attr-defined]
+        return hr == 0
+    except (OSError, AttributeError, ValueError):
+        log.debug("DWM corner preference failed", exc_info=True)
+        return False
+
+
+def _blur(pix: QPixmap, radius: float) -> QPixmap:
+    if radius <= 0:
+        return pix
+    try:
+        from PySide6.QtWidgets import QGraphicsBlurEffect, QGraphicsPixmapItem, QGraphicsScene
+
+        scene = QGraphicsScene()
+        item = QGraphicsPixmapItem(pix)
+        effect = QGraphicsBlurEffect()
+        effect.setBlurRadius(radius)
+        effect.setBlurHints(QGraphicsBlurEffect.BlurHint.QualityHint)
+        item.setGraphicsEffect(effect)
+        scene.addItem(item)
+        out = QPixmap(pix.size())
+        out.fill(Qt.GlobalColor.transparent)
+        p = QPainter(out)
+        scene.render(p, QRectF(out.rect()), QRectF(pix.rect()))
+        p.end()
+        return out
+    except Exception:
+        log.debug("backdrop blur failed", exc_info=True)
+        return pix
+
+
+def root_of(widget: QWidget) -> RootWidget | None:
+    w = widget.parentWidget()
+    while w is not None:
+        if isinstance(w, RootWidget):
+            return w
+        w = w.parentWidget()
+    return None
+
+
+def rounded_path(r: QRectF, radius: float, corners: str = "all") -> QPainterPath:
+    """A rect with rounded `corners`: "all", "top", "bottom", "left", "right" or "" (square)."""
+    path = QPainterPath()
+    if radius <= 0 or not corners:
+        path.addRect(r)
+        return path
+    if corners == "all":
+        path.addRoundedRect(r, radius, radius)
+        return path
+    tl = radius if corners in ("top", "left") else 0
+    tr = radius if corners in ("top", "right") else 0
+    br = radius if corners in ("bottom", "right") else 0
+    bl = radius if corners in ("bottom", "left") else 0
+    x1, y1, x2, y2 = r.left(), r.top(), r.right(), r.bottom()
+    path.moveTo(x1 + tl, y1)
+    path.lineTo(x2 - tr, y1)
+    path.quadTo(x2, y1, x2, y1 + tr)
+    path.lineTo(x2, y2 - br)
+    path.quadTo(x2, y2, x2 - br, y2)
+    path.lineTo(x1 + bl, y2)
+    path.quadTo(x1, y2, x1, y2 - bl)
+    path.lineTo(x1, y1 + tl)
+    path.quadTo(x1, y1, x1 + tl, y1)
+    path.closeSubpath()
+    return path
+
+
+def paint_glass(widget: QWidget, p: QPainter, rect: QRectF | None = None, radius: float = 0.0, tint: str = "glass_bg", edges: str = "",
+                theme: Theme | None = None, corners: str = "all") -> None:
+    """Paint a glass surface into `rect` of `widget` (default: the whole widget): the crop of the window's blurred backdrop, the `tint` token over it,
+    and a 1 px `glass_line` edge - all edges ("all", with `radius`) or only some ("l", "r", "t", "b" combined, e.g. "rb"). Outside a VRCN window (no
+    RootWidget) or with `glass_opacity` 1 the tint alone is painted (it is then opaque)."""
+    t = theme if theme is not None else Theme.current()
+    r = QRectF(widget.rect()) if rect is None else QRectF(rect)
+    path = rounded_path(r, radius, corners)
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setClipPath(path)
+    root = root_of(widget)
+    try:
+        glass = float(t.semantic.get("glass_opacity", "1"))
+    except (TypeError, ValueError):
+        glass = 1.0
+    if root is not None and glass < 1:
+        off = widget.mapTo(root, QPoint(0, 0))
+        p.drawPixmap(r.toRect(), root.backdrop(), r.translated(off.x(), off.y()).toRect())
+    p.fillPath(path, t.qcolor(tint))
+    p.restore()
+    if edges:
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, edges == "all")
+        p.setPen(QPen(t.qcolor("glass_line"), 1))
+        if edges == "all":
+            p.drawPath(path.translated(0.5, 0.5) if radius <= 0 else path)
+            shine = t.qcolor("glass_shine")
+            if shine.alpha() > 0:  # the liquid reflection: a light line along the top edge, fading out to both sides
+                from PySide6.QtGui import QLinearGradient
+
+                g = QLinearGradient(r.left(), 0, r.right(), 0)
+                clear = t.qcolor("glass_shine", 0)
+                g.setColorAt(0.0, clear)
+                g.setColorAt(0.3, shine)
+                g.setColorAt(0.7, shine)
+                g.setColorAt(1.0, clear)
+                p.setPen(QPen(g, 1))
+                p.drawLine(QPointF(r.left() + radius, r.top() + 1.0), QPointF(r.right() - radius, r.top() + 1.0))
+        else:
+            x1, y1, x2, y2 = r.left(), r.top(), r.right(), r.bottom()
+            if "l" in edges:
+                p.drawLine(QPointF(x1 + 0.5, y1), QPointF(x1 + 0.5, y2))
+            if "r" in edges:
+                p.drawLine(QPointF(x2 - 0.5, y1), QPointF(x2 - 0.5, y2))
+            if "t" in edges:
+                p.drawLine(QPointF(x1, y1 + 0.5), QPointF(x2, y1 + 0.5))
+            if "b" in edges:
+                p.drawLine(QPointF(x1, y2 - 0.5), QPointF(x2, y2 - 0.5))
+        p.restore()
+
+
+class GlassFrame(QFrame):
+    """A QFrame that paints itself as glass (`paint_glass`); `edges` / `radius` / `tint` pick the look. The stylesheet must leave its background
+    transparent (base.qss does for #nav, #right, #titlebar, #statusbar, #glass)."""
+
+    glass = True
+
+    def __init__(self, parent: QWidget | None = None, edges: str = "", radius: float = 0.0, tint: str = "glass_bg", theme: Theme | None = None,
+                 window_corners: str = ""):
+        super().__init__(parent)
+        self.edges, self.radius, self.tint, self._theme = edges, radius, tint, theme
+        self.window_corners = window_corners  # "top" (title bar) / "bottom" (status bar): follow the window's own rounding
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        if self.window_corners:
+            root = root_of(self)
+            radius = root.window_radius() if root is not None else 0.0
+            paint_glass(self, p, None, radius, self.tint, self.edges, self._theme, self.window_corners if radius > 0 else "")
+        else:
+            paint_glass(self, p, None, self.radius, self.tint, self.edges, self._theme)
+        p.end()
+
+
+class TitleBar(GlassFrame):
+    """Logo + title on the left, `extra` (e.g. the right-column toggle), three flat window buttons on the right. A double click toggles maximise; a
+    press starts a system move."""
 
     def __init__(self, window: FramelessWindow, title: str, logo: str = "", theme: Theme | None = None):
-        super().__init__(window)
+        super().__init__(window, edges="b", theme=theme, window_corners="top")
         self.window_ = window
         self.theme = theme
         self.setObjectName("titlebar")
@@ -191,8 +486,18 @@ class FramelessWindow(QMainWindow):
         self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowMinMaxButtonsHint)
         self.setMinimumSize(720, 480)
         self.setMouseTracking(True)
-        self.root = RootWidget(self)
-        self.setCentralWidget(self.root)
+        # rounded corners: Windows 11 asks the DWM (showEvent); everywhere else the window is translucent and paints its own rounding + shadow
+        self.dwm_rounding = windows_build() >= 22000
+        self.rounded = not self.dwm_rounding
+        if self.rounded:
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.shadow = ShadowFrame(self, theme)
+        self.setCentralWidget(self.shadow)
+        sl = QVBoxLayout(self.shadow)
+        sl.setSpacing(0)
+        self.root = RootWidget(self.shadow, theme)
+        sl.addWidget(self.root)
+        self._apply_margins()
         lay = QVBoxLayout(self.root)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
@@ -204,6 +509,17 @@ class FramelessWindow(QMainWindow):
         self._resize_edges: Qt.Edge | None = None
         self._resize_start: tuple[QPoint, QRect] | None = None
         self.hide_on_close = True
+
+    def _apply_margins(self) -> None:
+        m = SHADOW if self.rounded and not (self.isMaximized() or self.isFullScreen()) else 0
+        self.shadow.layout().setContentsMargins(m, m - 2 if m else 0, m, m + 2 if m else 0)
+        self.shadow.update()
+        self.root.update()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        if self.dwm_rounding:
+            dwm_round_corners(self)
 
     # -- window buttons
     def toggle_maximized(self) -> None:
@@ -290,7 +606,11 @@ class FramelessWindow(QMainWindow):
     def changeEvent(self, e: QEvent) -> None:
         if e.type() == QEvent.Type.WindowStateChange:
             self.titlebar.set_maximized(self.isMaximized())
+            self._apply_margins()
         super().changeEvent(e)
 
 
-__all__ = ["EDGE", "WALLPAPER_MAX", "FramelessWindow", "RootWidget", "TitleBar", "blurred_pixmap"]
+__all__ = [
+    "EDGE", "SHADOW", "WALLPAPER_MAX", "FramelessWindow", "GlassFrame", "RootWidget", "ShadowFrame", "TitleBar", "blurred_pixmap", "dwm_round_corners",
+    "paint_glass", "root_of", "rounded_path", "windows_build",
+]

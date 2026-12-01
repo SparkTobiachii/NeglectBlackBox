@@ -3,8 +3,10 @@
 
 Only the Qt modules the host and the package use are bundled (QtCore/Gui/Widgets/Svg/SvgWidgets/Charts/Network); WebEngine, Quick/QML, 3D, Multimedia,
 Bluetooth, ... are excluded (they are the bulk of PySide6). HOST_HIDDEN_IMPORTS lists the stdlib modules the stage 2 package may import: the package is pure
-Python loaded at run time, so PyInstaller cannot see its imports - everything the package needs must be named here (`VRCN.exe pkg-selftest <zip>` proves it)."""
+Python loaded at run time, so PyInstaller cannot see its imports - everything the package needs must be named here (`VRCN.exe pkg-selftest <zip>` proves it).
+Host 1.2.0 adds pyopenvr (`openvr`) with its 64-bit DLL for the SteamVR notifications; `VRCN.exe selftest` imports it."""
 
+import importlib.util
 import os
 import sys
 from pathlib import Path
@@ -37,9 +39,13 @@ QT_EXCLUDES = [
 ]
 
 PARSER_DIR = HERE.parent.parent / "neglect"  # neglect/blackbox_parse.py: the public log parser the recorder package imports as `blackbox_parse`
-hidden = list(dict.fromkeys(HOST_HIDDEN_IMPORTS + ["blackbox_parse"] + QT_MODULES + collect_submodules("nacl") + collect_submodules("aiohttp") + collect_submodules("pyotp") + ["certifi", "_cffi_backend"]))
+# host 1.2.0: pyopenvr (only the binding, not its glframework demos) + the 64-bit openvr_api DLL, loaded by `importlib.resources` from openvr/
+OPENVR = ["openvr", "openvr.error_code", "openvr.version", "atexit", "importlib.resources"]
+hidden = list(dict.fromkeys(HOST_HIDDEN_IMPORTS + ["blackbox_parse"] + QT_MODULES + collect_submodules("nacl") + collect_submodules("aiohttp") + collect_submodules("pyotp") + ["certifi", "_cffi_backend"] + OPENVR))
 datas = [(str(HERE / "vrcn_host" / "assets"), "vrcn_host/assets"), (str(HERE / "vrcn_host" / "assets" / "themes"), "vrcn_host/assets/themes"), (str(HERE / "vrcn_host" / "theme" / "base.qss"), "vrcn_host/theme")]
 datas += collect_data_files("certifi") + collect_data_files("nacl")
+_OPENVR_DIR = Path(importlib.util.find_spec("openvr").submodule_search_locations[0])  # without importing it (that would load the DLL)
+datas += [(str(_OPENVR_DIR / "libopenvr_api_64.dll"), "openvr")]
 
 a = Analysis(  # noqa: F821
     [str(HERE / "vrcn_host" / "main.py")],

@@ -1,6 +1,6 @@
 """vrcn_host.ui.settings_dialog - the Settings dialog: a sidebar-styled list on the left (`QListWidget#settingsnav`), one page per
 `ctx.settings_pages` entry the rights allow (lazy factories), plus the host's own "General" page (hotkey, start hidden, theme mode + base theme, a button to
-the package's Appearance page when it is registered). `ctx.settings.save()` when the dialog closes (the contract's promise)."""
+the package's Appearance page when it is registered), and since host 1.2.0 "Sidebar" (hover timing + the sidebar editor). `ctx.settings.save()` when the dialog closes (the contract's promise)."""
 
 from __future__ import annotations
 
@@ -143,8 +143,9 @@ class SettingsDialog(QDialog):
 
     def rebuild(self) -> None:
         self.list.clear()
-        self.keys = ["general", *(p.key for p in self.visible_pages())]
+        self.keys = ["general", "sidebar", *(p.key for p in self.visible_pages())]
         self.list.addItem("General")
+        self.list.addItem("Sidebar")
         for p in self.visible_pages():
             self.list.addItem(p.label)
         if self.keys:
@@ -158,6 +159,12 @@ class SettingsDialog(QDialog):
         if page is None:
             if key == "general":
                 page = GeneralPage(self.ctx, self.open_key)
+            elif key == "sidebar":
+                from vrcn_host.ui.sidebar_editor import SidebarPage
+
+                rebuild = getattr(self.parent(), "apply_nav_layout", None)
+                set_mode = getattr(self.parent(), "set_nav_mode", None)
+                page = SidebarPage(self.ctx, rebuild if callable(rebuild) else None, set_mode if callable(set_mode) else None)
             else:
                 entry = next(p for p in self.visible_pages() if p.key == key)
                 try:

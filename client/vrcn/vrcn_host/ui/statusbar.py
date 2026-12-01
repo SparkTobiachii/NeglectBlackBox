@@ -3,10 +3,11 @@ signals, plus a short message on the right. Dot colours come from the theme at p
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 from vrcn_host.contracts import Bus
 from vrcn_host.theme import Theme
+from vrcn_host.ui.frame import GlassFrame
 from vrcn_host.ui.widgets import Lamp
 
 LAMPS: tuple[tuple[str, str], ...] = (("vrchat", "VRChat"), ("api", "API"), ("ws", "Socket"), ("bot", "Bot"), ("recorder", "Recorder"))
@@ -14,7 +15,7 @@ STATES: dict[str, dict[str, str]] = {
     "api": {"ok": "ok", "auth": "warn", "offline": "off", "ratelimited": "warn"},
     "ws": {"connected": "ok", "reconnecting": "warn", "disconnected": "off"},
     "bot": {"ok": "ok", "pending": "warn", "revoked": "danger", "offline": "off", "error": "danger"},
-    "recorder": {"idle": "off", "reading": "info", "tracking": "ok", "paused": "warn", "error": "danger"},
+    "recorder": {"idle": "off", "reading": "info", "replaying": "info", "tracking": "ok", "paused": "warn", "error": "danger"},
 }
 
 
@@ -25,9 +26,9 @@ def lamp_state(name: str, value: object) -> str:
     return STATES.get(name, {}).get(str(value), "off")
 
 
-class StatusBar(QFrame):
+class StatusBar(GlassFrame):
     def __init__(self, bus: Bus | None = None, parent: QWidget | None = None, theme: Theme | None = None):
-        super().__init__(parent)
+        super().__init__(parent, edges="t", theme=theme, window_corners="bottom")
         self.setObjectName("statusbar")
         self.setFixedHeight(28)
         lay = QHBoxLayout(self)

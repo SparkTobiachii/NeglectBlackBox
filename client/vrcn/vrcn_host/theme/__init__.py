@@ -32,7 +32,17 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from vrcn_host.theme.themes import DARK_TWIN, DEFAULT_THEME, DENSITY, KEYS, LIGHT_TWIN, THEMES
+from vrcn_host.theme.themes import (
+    ANIM_FACTOR,
+    DARK_TWIN,
+    DEFAULT_THEME,
+    DENSITY,
+    KEYS,
+    LIGHT_TWIN,
+    NAMES,
+    THEME_REV,
+    THEMES,
+)
 from vrcn_host.theme.tokens import QT_TOKENS, TOKENS
 
 log = logging.getLogger("vrcn.theme")
@@ -202,6 +212,13 @@ def _px(value: Any, default: int = 0) -> int:
         return default
 
 
+def _clamp(value: Any, lo: float, hi: float, default: float) -> float:
+    try:
+        return max(lo, min(hi, float(str(value).strip() or default)))
+    except ValueError:
+        return default
+
+
 def _pt(value: Any, default: int = 10) -> int:
     return _px(value, default)
 
@@ -259,8 +276,8 @@ class Theme:
         t["font_size"] = f"{size}pt"
         t["font_size_sm"] = f"{max(7, size - 2)}pt"
         t["font_size_xs"] = f"{max(6, size - 3)}pt"
-        t["font_size_h1"] = f"{size + 10}pt"
-        t["font_size_h2"] = f"{size + 5}pt"
+        t["font_size_h1"] = f"{size + 6}pt"  # host 1.3.0: calmer headings (was +10 / +5)
+        t["font_size_h2"] = f"{size + 3}pt"
         t["font_size_section"] = f"{max(7, size - 1)}pt"
         t["font_size_title"] = f"{size + 1}pt"
         t["density"] = t["density"] if t["density"] in DENSITY else "normal"
@@ -269,7 +286,27 @@ class Theme:
         t["pad_sm"] = f"{max(4, DENSITY[t['density']]['pad'] - 6)}px"
         for k in ("nav_width", "right_width", "radius_sm", "radius_md", "radius_lg", "radius_pill", "bg_image_blur"):
             t[k] = f"{_px(t[k])}px"
-        t["bg_image_opacity"] = str(max(0.0, min(1.0, float(t["bg_image_opacity"] or 1))))
+        t["bg_image_opacity"] = str(_clamp(t["bg_image_opacity"], 0.0, 1.0, 1.0))
+        t["bg_gradient"] = "on" if str(t["bg_gradient"]).lower() in ("on", "1", "true", "yes") else "off"
+        t["bg_gradient_strength"] = str(_clamp(t["bg_gradient_strength"], 0.0, 1.0, 0.5))
+        glass = _clamp(t["glass_opacity"], 0.3, 1.0, 1.0)
+        t["glass_opacity"] = str(glass)
+        # glass surfaces (host 1.2.0): the side surfaces / cards with the theme's glass opacity, a soft 1 px edge, the accent glow of active items
+        border = _clamp(t["glass_border"], 0.0, 1.0, 0.5)
+        highlight = _clamp(t["glass_highlight"], 0.0, 1.0, 0.0)
+        glow = _clamp(t["glow_strength"], 0.0, 1.0, 0.6)
+        t["glass_border"], t["glass_highlight"], t["glow_strength"] = str(border), str(highlight), str(glow)
+        t["glass_blur"] = str(round(_clamp(t["glass_blur"], 0, 40, 10)))
+        t["anim_speed"] = t["anim_speed"] if t["anim_speed"] in ANIM_FACTOR else "normal"
+        t["window_radius"] = f"{round(_clamp(str(t['window_radius']).rstrip('px'), 0, 24, 10))}px"
+        t["bg_gradient_color"] = t["bg_gradient_color"] if parse_rgb(t["bg_gradient_color"]) else t["accent"]
+        t["glass_bg"] = with_alpha(t["bg1"], glass)
+        t["glass_card"] = with_alpha(t["bg3"], min(1.0, glass + 0.12))
+        t["glass_hover"] = with_alpha(t["text"], 0.07 if dark else 0.06)
+        t["glass_line"] = with_alpha(t["text"], (0.18 if dark else 0.2) * border) if glass < 1 else (t["line"] if border >= 0.5 else with_alpha(t["line"], border * 2))
+        t["glass_shine"] = with_alpha("#ffffff", (0.16 if dark else 0.7) * highlight)
+        t["glow"] = with_alpha(t["accent"], (0.6 if dark else 0.4) * glow)
+        t["accent_soft"] = with_alpha(t["accent"], 0.24 if dark else 0.14)
         t["bg_image_fit"] = t["bg_image_fit"] if t["bg_image_fit"] in ("fill", "fit", "tile") else "fill"
         self._semantic = t
         qt = {name: qt_value(name, value) for name, value in t.items()}
@@ -318,6 +355,10 @@ class Theme:
         """A size token as an int in px (or pt for font sizes)."""
         return _px(self.tokens.get(name, default), default)
 
+    def anim_ms(self, base_ms: int) -> int:
+        """A transition length scaled by the token anim_speed (0 = no animation)."""
+        return round(base_ms * ANIM_FACTOR.get(self._semantic.get("anim_speed", "normal"), 1.0))
+
     def font(self, role: str = ""):
         """A QFont for a text role: "" (body), "h1", "h2", "section", "mono", "small"."""
         from PySide6.QtGui import QFont
@@ -325,7 +366,7 @@ class Theme:
         size = _pt(self._semantic["font_size"], 10)
         family = self._semantic["font_mono"] if role == "mono" else self._semantic["font_ui"]
         f = QFont(family.split(",")[0].strip().strip('"'))
-        f.setPointSize({"h1": size + 10, "h2": size + 5, "section": max(7, size - 1), "small": max(7, size - 2)}.get(role, size))
+        f.setPointSize({"h1": size + 6, "h2": size + 3, "section": max(7, size - 1), "small": max(7, size - 2)}.get(role, size))
         if role in ("h1", "h2", "section"):
             f.setWeight(QFont.Weight.DemiBold)
         return f
@@ -446,6 +487,14 @@ class Theme:
         overrides = settings.get("theme.overrides", {}) or {}
         self.overrides = {str(k): str(v) for k, v in overrides.items() if str(k) in KEYS} if isinstance(overrides, dict) else {}
         self.custom_qss = str(settings.get("theme.custom_qss", "") or "")
+        try:
+            rev = int(settings.get("theme.rev", 0) or 0)
+        except (TypeError, ValueError):
+            rev = 0
+        if rev < THEME_REV:  # host 1.2.0: an untouched Midnight (the old default) becomes the new default VRCN Noir once
+            if self.base == "midnight" and not self.overrides and not self.custom_qss:
+                self.base = DEFAULT_THEME
+            settings.set("theme.rev", THEME_REV)
         self.resolve()
         return self
 
@@ -454,6 +503,7 @@ class Theme:
         settings.set("theme.base", self.base)
         settings.set("theme.overrides", dict(self.overrides))
         settings.set("theme.custom_qss", self.custom_qss)
+        settings.set("theme.rev", THEME_REV)
 
     def export(self, name: str = "", author: str = "") -> dict[str, Any]:
         """The `.vrcntheme` document of the current state."""
@@ -495,7 +545,7 @@ class Theme:
         """key -> `.vrcntheme` document (+ "file", "builtin"): the bundled presets of assets/themes, then the user's files (same key = the user wins)."""
         out: dict[str, dict[str, Any]] = {}
         for name in THEMES:  # always, even without preset files
-            out[name] = {"format": "vrcntheme", "name": name.title(), "author": "VRCN", "base": name, "overrides": {}, "custom_qss": "", "builtin": True, "file": ""}
+            out[name] = {"format": "vrcntheme", "name": NAMES.get(name, name.title()), "author": "VRCN", "base": name, "overrides": {}, "custom_qss": "", "builtin": True, "file": ""}
         folders = [self.assets / "themes"] + ([self.themes_dir(paths)] if paths is not None else [])
         for folder in folders:
             if not folder.is_dir():
@@ -587,6 +637,6 @@ def repolish_all(app) -> int:
 
 
 __all__ = [
-    "ASSETS", "COMPAT", "MODES", "QT_EXTRA", "SETTINGS_KEYS", "TEMPLATE", "THEMES", "THEME_SUFFIX", "TOKENS", "Theme", "contrast_text", "darken",
+    "ASSETS", "COMPAT", "MODES", "NAMES", "QT_EXTRA", "SETTINGS_KEYS", "TEMPLATE", "THEMES", "THEME_SUFFIX", "TOKENS", "Theme", "contrast_text", "darken",
     "gradient_middle", "lighten", "luminance", "mix", "parse_rgb", "qt_color", "qt_gradient", "qt_value", "render", "repolish_all", "system_is_light", "with_alpha",
 ]

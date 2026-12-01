@@ -1,0 +1,33 @@
+{
+  "format": "vrcntheme",
+  "version": 1,
+  "name": "Graphite",
+  "author": "VRCN",
+  "base": "vrcn_noir",
+  "overrides": {
+    "bg0": "#131417",
+    "bg1": "#1a1b1f",
+    "bg2": "#16171a",
+    "bg3": "#212227",
+    "bg4": "#2b2d33",
+    "line": "#34363d",
+    "text": "#e8e9ec",
+    "text2": "#b4b7be",
+    "text3": "#858992",
+    "accent": "#5b8def",
+    "accent_hover": "#78a2f4",
+    "selection": "#2b3c5e",
+    "chart1": "#5b8def",
+    "chart2": "#3fb97a",
+    "chart3": "#e8a93b",
+    "chart4": "#d2357c",
+    "chart5": "#a68cf0",
+    "chart6": "#4fc3c9",
+    "bg_gradient": "on",
+    "bg_gradient_strength": "0.3",
+    "glass_opacity": "0.75",
+    "glass_highlight": "0.3",
+    "glow_strength": "0.45"
+  },
+  "custom_qss": ""
+}

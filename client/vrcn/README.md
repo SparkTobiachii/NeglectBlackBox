@@ -26,16 +26,22 @@ The risk is carried by the account that is logged in.
 ## For the DEV owner (release and updates)
 The host lives in the **public** repository `ztvx/NeglectBlackBox` (`client/vrcn`, copied 1:1 from the private `NeglectBot` repository by
 `python scripts/vrcn_sync_public.py <checkout>`; the bot repository is the master). Nothing in it needs a secret.
-1. Raise `HOST_VERSION` in `vrcn_host/version.py`, put the release verify key into `PKG_PUBKEY` (base64 Ed25519 verify key of the GitHub secret
-   `VRCN_PKG_SIGNING_KEY`; an empty value accepts no package), run the sync script and push to `main` of the public repository. The workflow
-   `VRCN host (Windows)` (`.github/workflows/vrcn.yml`) runs `main.py selftest`, builds `dist\VRCN\` (PyInstaller, `vrcn.spec`), runs `VRCN.exe selftest`
+1. Raise `HOST_VERSION` in `vrcn_host/version.py` (`PKG_PUBKEY` already holds the base64 Ed25519 verify key of the private secret
+   `VRCN_PKG_SIGNING_KEY`; an empty value would accept no package; never put the seed there), push the bot repository, run the sync script
+   (`python scripts/vrcn_sync_public.py <checkout of ztvx/NeglectBlackBox>`, `--dry-run` first) and commit + push in that checkout to `main` of the public
+   repository. The workflow `VRCN host (Windows)` (`.github/workflows/vrcn.yml`, public repo only) runs `main.py selftest`, builds `dist\VRCN\` (PyInstaller, `vrcn.spec`), runs `VRCN.exe selftest`
    on the exe, builds `VRCN-Setup.exe` (`installer.iss`), writes `SHA256SUMS.txt` and makes the release `vrcn-v<version>`.
 2. The bot picks the release up (`app_package.host_sync_github`, tag `vrcn-v`) and offers it to every VRCN through `hello.latest_host`; with the DEV switch
    `reader_bridge` the old readers get it as their update too (`hello.latest = {HOST_VERSION, "bot", sha}`, `release_file()` serves `VRCN-Setup-<v>.exe`).
-3. The stage 2 package is built by the private workflow `vrcn-package.yml` (`scripts/vrcn_pack.py`), checked with `VRCN.exe pkg-selftest <zip>` on the
-   newest public host and uploaded to the bot (`/app/v1/package-upload`, `BB_RELEASE_TOKEN`). A package that imports a module the host does not bundle fails
+3. The stage 2 package: raise `PKG_VERSION` in `client/vrcn_pkg/vrcn_pkg/__init__.py` (and `MIN_HOST` only when it needs a newer host) and push to `main` of the
+   private repository. The workflow `vrcn-package.yml` (also `gh workflow run vrcn-package.yml`) packs + signs it (`scripts/vrcn_pack.py`), checks it with
+   `VRCN.exe pkg-selftest <zip>` inside the newest public host and uploads it to the bot (`/app/v1/package-upload`, `BB_RELEASE_TOKEN`). Local test zip:
+   `python -I scripts/vrcn_pack.py --unsigned --out <dir>`, then `VRCN.exe pkg-selftest <zip> --unsigned` (skips the signature check; the workflow never does). A package that imports a module the host does not bundle fails
    the pkg-selftest: add the module to `HOST_HIDDEN_IMPORTS` in `vrcn.spec` and release a new host first.
-4. Hosts install only a version newer than theirs, only from the bot (signed request) or `github.com/ztvx/NeglectBlackBox/releases/download/` (the old
+4. Installer switches (Inno): `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`; a silent install starts VRCN afterwards, `/NOSTART=1` does not (used by the build
+   self-test on a GitHub runner so that the runner never registers as a device). The installer is per user and takes no `{userprofile}` constant (it reads
+   `USERPROFILE` with `GetEnv`).
+5. Hosts install only a version newer than theirs, only from the bot (signed request) or `github.com/ztvx/NeglectBlackBox/releases/download/` (the old
    SparkTobiachii folders stay accepted), and only when the SHA-256 matches.
 
 ## Themes
@@ -49,7 +55,7 @@ The host lives in the **public** repository `ztvx/NeglectBlackBox` (`client/vrcn
   (`tests/vrcn/test_no_hardcoded_colours.py`). Screenshots of every page in dark and light: `python -m tests.vrcn.screenshots <out_dir>`.
 
 ## Developing
-- `python -m vrcn_host.main run | show | selftest | pkg-selftest <zip> | wipe [--no-pkg]` from `client/vrcn` (needs `requirements-client.txt`; Linux:
+- `python -m vrcn_host.main run | show | selftest | pkg-selftest <zip> [--unsigned] | wipe [--no-pkg]` from `client/vrcn` (needs `requirements-client.txt`; Linux:
   `QT_QPA_PLATFORM=offscreen` for the headless modes). `selftest` writes `selftest.txt` into the data folder and exits 0 without a network.
 - Modules: `paths` (folders, reader migration), `identity` (device key, DPAPI), `botclient` (signed aiohttp), `updater`, `package` (verify / install /
   rollback / wipe / load / ensure), `worker` (asyncio QThread + `call_ui`), `settings`, `db`, `theme` (theme engine: `themes.py` base themes, `base.qss`, `.vrcntheme` presets, tinted icons), `ui/` (frame, widgets,
