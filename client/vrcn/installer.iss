@@ -52,7 +52,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: 
 [Run]
 ; a normal installation opens the window; a silent one (the self-update) only starts the program again, into the tray
 Filename: "{app}\VRCN.exe"; Parameters: "show"; Description: "Start VRCN"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\VRCN.exe"; Parameters: "run"; Flags: nowait runhidden; Check: WizardSilent
+Filename: "{app}\VRCN.exe"; Parameters: "run"; Flags: nowait runhidden; Check: StartAfterSilentInstall
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM VRCN.exe"; Flags: runhidden; RunOnceId: "StopVRCN"
@@ -62,6 +62,12 @@ Type: filesandordirs; Name: "{localappdata}\VRCN\pkg"
 Type: filesandordirs; Name: "{localappdata}\VRCN\updates"
 
 [Code]
+function StartAfterSilentInstall(): Boolean;
+begin
+  { a silent install (self-update) starts the program again; /NOSTART=1 (the build self-test on a GitHub runner) does not, so no runner registers as a device }
+  Result := WizardSilent and (ExpandConstant('{param:NOSTART|0}') <> '1');
+end;
+
 const
   ReaderUninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6F1E2C54-9B0A-4D63-8A59-3E6C1B7A94D2}_is1';
 
