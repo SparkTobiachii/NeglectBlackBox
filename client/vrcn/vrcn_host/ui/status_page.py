@@ -378,7 +378,14 @@ class StatusPage(QWidget):
         if self.shell is not None:
             self.rebuild_actions()
 
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        self.refresh_session()
+        self.refresh_log()
+
     def refresh_session(self) -> None:
+        if not self.isVisible() and self.vrc_world.text():
+            return  # host 1.3.1: hidden = nothing to draw (it ran for every gamelog / join / leave event); showEvent catches up
         ses = self.session
         if ses.in_room():
             self.vrc_pill.set("in a world", "ok")
@@ -398,6 +405,14 @@ class StatusPage(QWidget):
     def refresh_log(self) -> None:
         if self.log_file is None or (not self.isVisible() and self._last_log):
             return
+        try:
+            st = Path(self.log_file).stat()
+            stamp = (st.st_size, st.st_mtime_ns)
+        except OSError:
+            stamp = None
+        if stamp is not None and stamp == getattr(self, "_log_stamp", None):
+            return  # host 1.3.1: the file did not change - no need to read it again (every 2 s)
+        self._log_stamp = stamp
         text = "".join(tail_lines(self.log_file))
         if text != self._last_log:
             self._last_log = text

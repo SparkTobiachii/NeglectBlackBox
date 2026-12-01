@@ -11,10 +11,11 @@ from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import QFont, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QFont, QGradient, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -145,7 +146,10 @@ class Pill(QLabel):
         self.set_tone(tone)
 
     def set_tone(self, tone: str) -> None:
-        self.setProperty("tone", tone if tone in TONES else "plain")
+        tone = tone if tone in TONES else "plain"
+        if self.property("tone") == tone:
+            return  # host 1.3.1: a repolish against the whole stylesheet only when the tone really changes (status pills are set every 2 s)
+        self.setProperty("tone", tone)
         repolish(self)
 
     def set(self, text: str, tone: str | None = None) -> None:
@@ -696,7 +700,11 @@ class NavRail(QFrame, ThemeAware):
     (`reset_requested`).
 
     `set_entries([(group, key, label, badge[, icon]), ...])` in display order (groups in order of first appearance, or only the `groups` given);
-    `selected(key)` on a click; `select(key)` checks without firing; `add_fixed(key, text, top, icon)` = Status (top) / Settings (footer)."""
+    `selected(key)` on a click; `select(key)` checks without firing; `add_fixed(key, text, top, icon)` = Status (top) / Settings (footer).
+
+    Scroll edges (host 1.3.1, owner fix 3): the list no longer slides hard under "Status" / above the footer - while there is more above (below)
+    the list fades out over FADE_PX at that edge (an opacity mask on the list, so the glass under it stays as it is) and a hairline in
+    `glass_line` separates it from the fixed entries (`fade_state()` = (top, bottom) for the tests)."""
 
     selected = Signal(str)
     edit_requested = Signal()
@@ -706,6 +714,7 @@ class NavRail(QFrame, ThemeAware):
     COMPACT = 172
     MODES = ("expanded", "compact", "icon")
     PANEL_INSET = 6
+    FADE_PX = 28
 
     def __init__(self, parent: QWidget | None = None, groups: tuple[str, ...] | None = None, theme: Theme | None = None, brand: str = "VRCN", logo: str = ""):
         super().__init__(parent)
@@ -749,7 +758,7 @@ class NavRail(QFrame, ThemeAware):
         self.profile.hide()
         outer.addWidget(self.profile)
         self.top = QVBoxLayout()
-        self.top.setContentsMargins(0, 6, 0, 2)
+        self.top.setContentsMargins(0, 6, 0, 6)
         self.top.setSpacing(2)
         outer.addLayout(self.top)
         self.scroll = QScrollArea(self)
@@ -765,6 +774,14 @@ class NavRail(QFrame, ThemeAware):
         self.list.addStretch(1)
         self.scroll.setWidget(inner)
         outer.addWidget(self.scroll, 1)
+        self._fade = QGraphicsOpacityEffect(self.scroll.viewport())
+        self._fade.setOpacity(1.0)  # the default is 0.7
+        self._fade.setEnabled(False)
+        self.scroll.viewport().setGraphicsEffect(self._fade)
+        self._fade_edges = (False, False)
+        bar = self.scroll.verticalScrollBar()
+        bar.valueChanged.connect(lambda _=0: self._update_fade())
+        bar.rangeChanged.connect(lambda _a=0, _b=0: self._update_fade())
         # footer: account entry + settings gear (both NavItems, no avatar in the collapsed rail)
         self.footer = QFrame(self)
         self.footer.setObjectName("navfooter")
@@ -878,6 +895,32 @@ class NavRail(QFrame, ThemeAware):
         menu.addAction("Reset sidebar", self.reset_requested.emit)
         menu.exec(e.globalPos())
 
+    def fade_state(self) -> tuple[bool, bool]:
+        """(more above, more below) of the scrolling list - the edges that fade."""
+        return self._fade_edges
+
+    def _update_fade(self) -> None:
+        bar = self.scroll.verticalScrollBar()
+        top, bottom = bar.value() > bar.minimum(), bar.value() < bar.maximum()
+        h = max(1, self.scroll.viewport().height())
+        if (top, bottom) != self._fade_edges or top or bottom:
+            f = min(0.45, self.FADE_PX / h)
+            grad = QLinearGradient(0, 0, 0, 1)
+            grad.setCoordinateMode(QGradient.CoordinateMode.ObjectBoundingMode)
+            grad.setColorAt(0.0, Qt.GlobalColor.transparent if top else Qt.GlobalColor.black)
+            grad.setColorAt(f, Qt.GlobalColor.black)
+            grad.setColorAt(1.0 - f, Qt.GlobalColor.black)
+            grad.setColorAt(1.0, Qt.GlobalColor.transparent if bottom else Qt.GlobalColor.black)
+            self._fade.setOpacityMask(grad)
+        self._fade.setEnabled(top or bottom)
+        if (top, bottom) != self._fade_edges:
+            self._fade_edges = (top, bottom)
+            self.update()
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._update_fade()
+
     def paintEvent(self, e) -> None:
         from vrcn_host.ui.frame import paint_glass
 
@@ -892,6 +935,16 @@ class NavRail(QFrame, ThemeAware):
             path.addRoundedRect(panel, radius, radius)
             p.setOpacity(self.progress * 0.55)
             p.fillPath(path, self.theme.qcolor("bg1"))
+            p.setOpacity(1.0)
+        top, bottom = self._fade_edges
+        if top or bottom:  # hairlines between the scrolling list and the fixed entries (only while something is hidden on that side)
+            g = self.scroll.geometry()
+            p.setPen(QPen(self.theme.qcolor("glass_line"), 1))
+            x1, x2 = panel.left() + 14, panel.right() - 14
+            if top:
+                p.drawLine(QPointF(x1, g.top() + 0.5), QPointF(x2, g.top() + 0.5))
+            if bottom:
+                p.drawLine(QPointF(x1, g.bottom() + 0.5), QPointF(x2, g.bottom() + 0.5))
         p.end()
 
     # -- entries

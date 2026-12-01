@@ -1,16 +1,15 @@
-"""vrcn_host.ui.settings_dialog - the Settings dialog: a sidebar-styled list on the left (`QListWidget#settingsnav`), one page per
+"""vrcn_host.ui.settings_dialog - the Settings (since host 1.3.1 a view INSIDE the main window, Discord style - `SettingsView`; before, a dialog): a sidebar-styled list on the left (`QListWidget#settingsnav`), one page per
 `ctx.settings_pages` entry the rights allow (lazy factories), plus the host's own "General" page (hotkey, start hidden, theme mode + base theme, a button to
-the package's Appearance page when it is registered), and since host 1.2.0 "Sidebar" (hover timing + the sidebar editor). `ctx.settings.save()` when the dialog closes (the contract's promise)."""
+the package's Appearance page when it is registered), and since host 1.2.0 "Sidebar" (hover timing + the sidebar editor). `ctx.settings.save()` when the settings are left (the contract's promise)."""
 
 from __future__ import annotations
 
 import logging
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDialog,
     QFormLayout,
     QHBoxLayout,
     QLineEdit,
@@ -110,46 +109,91 @@ class GeneralPage(QWidget):
             self.open_key(APPEARANCE_KEY)
 
 
-class SettingsDialog(QDialog):
-    def __init__(self, ctx: AppContext, parent: QWidget | None = None):
+class SettingsView(QWidget):
+    """Host 1.3.1 (owner: "like Discord"): the settings INSIDE the main window instead of an own dialog. The shell swaps its whole middle (sidebar,
+    page, right column) for this view: a floating glass column on the left with the categories, the chosen page on the right, a round close button
+    with "ESC" under it at the top right (Esc closes too). `closed` fires once the view is left; `ctx.settings.save()` runs then (the contract's
+    promise, as the dialog did on close). API kept from the dialog: `keys`, `pages`, `list`, `stack`, `rebuild()`, `open_key(key)`, `reject()`."""
+
+    closed = Signal()
+
+    def __init__(self, ctx: AppContext, parent: QWidget | None = None, shell: QWidget | None = None):
         super().__init__(parent)
+        from vrcn_host.ui.frame import GlassFrame
+        from vrcn_host.ui.widgets import IconButton
+
         self.ctx = ctx
-        self.setWindowTitle("VRCN settings")
-        self.setMinimumSize(820, 560)
+        self.shell = shell  # the MainWindow (sidebar editor hooks); the dialog used parent() for it
+        self.setObjectName("settingsView")
         self.pages: dict[str, QWidget] = {}
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        row = QHBoxLayout()
-        row.setSpacing(0)
-        lay.addLayout(row, 1)
-        self.list = QListWidget(self)
+        theme = ctx.theme if isinstance(ctx.theme, Theme) else None
+        row = QHBoxLayout(self)
+        row.setContentsMargins(6, 6, 6, 6)
+        row.setSpacing(12)
+        self.side = GlassFrame(self, radius=float(theme.metric("radius_lg", 14)) if theme else 14.0, theme=theme)
+        self.side.setObjectName("glass")
+        self.side.setFixedWidth(236)
+        sl = QVBoxLayout(self.side)
+        sl.setContentsMargins(10, 18, 10, 10)
+        sl.setSpacing(6)
+        head = label("SETTINGS", "section")
+        head.setContentsMargins(12, 0, 0, 4)
+        sl.addWidget(head)
+        self.list = QListWidget(self.side)
         self.list.setObjectName("settingsnav")
-        self.list.setFixedWidth(200)
         self.list.setFrameShape(QListWidget.Shape.NoFrame)
-        self.stack = QStackedWidget(self)
+        sl.addWidget(self.list, 1)
+        self.back = button("Back to VRCN", "ghost", self.reject)
+        sl.addWidget(self.back)
+        row.addWidget(self.side)
         body = QWidget(self)
         body.setObjectName("settingsBody")
-        bl = QVBoxLayout(body)
+        bl = QHBoxLayout(body)
         bl.setContentsMargins(0, 0, 0, 0)
-        bl.addWidget(self.stack)
-        row.addWidget(self.list)
+        bl.setSpacing(8)
+        self.stack = QStackedWidget(body)
+        bl.addWidget(self.stack, 1)
+        close_col = QVBoxLayout()
+        close_col.setContentsMargins(0, 14, 10, 0)
+        close_col.setSpacing(6)
+        self.close_btn = IconButton("close", "Close settings (Esc)", body, theme, "text2")
+        self.close_btn.setObjectName("settingsClose")
+        self.close_btn.setFixedSize(36, 36)
+        self.close_btn.clicked.connect(lambda _=False: self.reject())
+        close_col.addWidget(self.close_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+        esc = label("ESC", "small")
+        esc.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        close_col.addWidget(esc, 0, Qt.AlignmentFlag.AlignHCenter)
+        close_col.addStretch(1)
+        bl.addLayout(close_col)
         row.addWidget(body, 1)
         self.keys: list[str] = []
         self.list.currentRowChanged.connect(self._show)
         self.rebuild()
 
+    def _host(self) -> QWidget | None:
+        return self.shell if self.shell is not None else self.parent()  # type: ignore[return-value]
+
     def visible_pages(self) -> list:
         return sorted((p for p in self.ctx.settings_pages if self.ctx.has(*p.needs)), key=lambda p: (p.order, p.key))
 
     def rebuild(self) -> None:
+        current = self.current_key()
+        self.list.blockSignals(True)
         self.list.clear()
         self.keys = ["general", "sidebar", *(p.key for p in self.visible_pages())]
         self.list.addItem("General")
         self.list.addItem("Sidebar")
         for p in self.visible_pages():
             self.list.addItem(p.label)
+        self.list.blockSignals(False)
         if self.keys:
-            self.list.setCurrentRow(0)
+            self.list.setCurrentRow(self.keys.index(current) if current in self.keys else 0)
+            self._show(self.list.currentRow())
+
+    def current_key(self) -> str:
+        row = self.list.currentRow()
+        return self.keys[row] if 0 <= row < len(self.keys) else ""
 
     def _show(self, row: int) -> None:
         if row < 0 or row >= len(self.keys):
@@ -162,8 +206,9 @@ class SettingsDialog(QDialog):
             elif key == "sidebar":
                 from vrcn_host.ui.sidebar_editor import SidebarPage
 
-                rebuild = getattr(self.parent(), "apply_nav_layout", None)
-                set_mode = getattr(self.parent(), "set_nav_mode", None)
+                host = self._host()
+                rebuild = getattr(host, "apply_nav_layout", None)
+                set_mode = getattr(host, "set_nav_mode", None)
                 page = SidebarPage(self.ctx, rebuild if callable(rebuild) else None, set_mode if callable(set_mode) else None)
             else:
                 entry = next(p for p in self.visible_pages() if p.key == key)
@@ -184,12 +229,16 @@ class SettingsDialog(QDialog):
             return True
         return False
 
-    def done(self, result: int) -> None:
+    def save(self) -> None:
         try:
             self.ctx.settings.save()
         except Exception:
             log.warning("settings not saved", exc_info=True)
-        super().done(result)
+
+    def reject(self) -> None:
+        """Leave the settings (the close button, Esc, "Back to VRCN"): save, then `closed` (the shell shows the app again)."""
+        self.save()
+        self.closed.emit()
 
     def keyPressEvent(self, e) -> None:
         if e.key() == Qt.Key.Key_Escape:
@@ -198,4 +247,7 @@ class SettingsDialog(QDialog):
         super().keyPressEvent(e)
 
 
-__all__ = ["APPEARANCE_KEY", "MODE_LABELS", "GeneralPage", "SettingsDialog"]
+SettingsDialog = SettingsView  # the name of host <= 1.3.0 (the settings were a dialog then)
+
+
+__all__ = ["APPEARANCE_KEY", "MODE_LABELS", "GeneralPage", "SettingsDialog", "SettingsView"]

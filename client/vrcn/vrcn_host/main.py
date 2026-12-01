@@ -529,6 +529,10 @@ def run(paths, mode: str, no_pkg: bool) -> int:
     app = QApplication.instance() or QApplication([sys.argv[0]])
     app.setApplicationName("VRCN")
     app.setQuitOnLastWindowClosed(False)  # type: ignore[attr-defined]
+    from vrcn_host.ui import list_style, wheel_guard
+
+    wheel_guard.install(app)  # host 1.3.1: dropdowns / sliders / number fields take the wheel only with focus, otherwise the page scrolls
+    list_style.install(app)  # host 1.3.1: one row look (hover / selection bands, separators, taller rows) for every list and table
     host = Host(app, paths, identity, no_pkg=no_pkg, show=mode == "show" or first)
     host.single = single
     host.start()

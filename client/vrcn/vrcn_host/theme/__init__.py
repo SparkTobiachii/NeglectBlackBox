@@ -235,6 +235,7 @@ class Theme:
         self.assets = Path(assets) if assets else ASSETS
         self._template = template if template is not None else (TEMPLATE.read_text("utf-8") if TEMPLATE.exists() else "")
         self._extra: list[str] = []
+        self._qss_images: dict[tuple[str, str], str] = {}  # (image, colour) -> QSS value (host 1.3.1)
         self._icons: dict[tuple[str, str], Any] = {}
         self.tokens: dict[str, str] = {}
         self.qt_tokens: dict[str, str] = {}
@@ -422,7 +423,46 @@ class Theme:
 
     # -- stylesheets
     def render(self, template: str) -> str:
+        if "{icon_" in template:  # host 1.3.1: QSS image placeholders (the checkbox tick), only when a template asks for one
+            return render(template, {**self.tokens, **self.qss_images()})
         return render(template, self.tokens)
+
+    def qss_images(self) -> dict[str, str]:
+        """QSS values for images the stylesheet needs (host 1.3.1): `icon_check` = `url(...)` of the tick of a checked box, tinted in
+        `accent_text`, written as PNG + @2x PNG (Qt picks @2x on scaled screens) into the temp folder; `none` without a Qt application or on
+        any error, so the stylesheet always stays valid."""
+        colour = self.color("accent_text")
+        key = ("check", colour)
+        cached = self._qss_images.get(key)
+        if cached is not None:
+            return {"icon_check": cached}
+        value = "none"
+        try:
+            from PySide6.QtCore import QByteArray, QCoreApplication
+
+            if QCoreApplication.instance() is not None:
+                import tempfile
+
+                from PySide6.QtGui import QImage, QPainter
+                from PySide6.QtSvg import QSvgRenderer
+
+                data = self.icon_svg("check", colour).replace(b'stroke-width="1.8"', b'stroke-width="2.8"').replace(b'viewBox="0 0 24 24"', b'viewBox="3 3 18 18"')
+                renderer = QSvgRenderer(QByteArray(data))
+                folder = Path(tempfile.gettempdir()) / "vrcn-theme"
+                folder.mkdir(parents=True, exist_ok=True)
+                stem = "check-" + colour.lstrip("#").replace("(", "").replace(")", "").replace(",", "-").replace(" ", "")
+                for suffix, size in (("", 14), ("@2x", 28)):
+                    img = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+                    img.fill(0)
+                    painter = QPainter(img)
+                    renderer.render(painter)
+                    painter.end()
+                    img.save(str(folder / f"{stem}{suffix}.png"), "PNG")
+                value = 'url("' + (folder / f"{stem}.png").as_posix() + '")'
+        except Exception:
+            value = "none"
+        self._qss_images[key] = value
+        return {"icon_check": value}
 
     def add_qss(self, text: str) -> None:
         """A package template with `{token}` placeholders; rendered afresh on every `qss()` so it follows every theme change."""
@@ -463,6 +503,7 @@ class Theme:
         self.resolve()
         Theme._current = self
         self._icons.clear()
+        self._qss_images.clear()  # re-written on the next qss() (a cleaned temp folder never leaves a box without its tick)
         if app is not None:
             if hasattr(app, "setPalette"):
                 app.setPalette(self.palette())

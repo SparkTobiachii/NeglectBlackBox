@@ -128,10 +128,14 @@ class RootWidget(QWidget):
 
     def compose(self) -> QPixmap:
         """bg2 + gradient + wallpaper at the widget's size (device pixels), cached until the next resize / theme change."""
-        if self._bg is not None and self._bg.size() == self.size() * self.devicePixelRatioF():
-            return self._bg
         dpr = self.devicePixelRatioF()
         w, h = max(1, self.width()), max(1, self.height())
+        key = (w, h, dpr)
+        if self._bg is not None and getattr(self, "_bg_key", None) == key:
+            # host 1.3.1: keyed by (size, ratio). Before, QSize * 1.25 (rounded) was compared with int(w * 1.25) (truncated): at 125 / 150 %
+            # about every second window size never matched and the whole background was rebuilt on EVERY repaint (lag at scaled screens)
+            return self._bg
+        self._bg_key = key
         pix = QPixmap(int(w * dpr), int(h * dpr))
         pix.setDevicePixelRatio(dpr)
         t = self.theme
@@ -205,11 +209,20 @@ class RootWidget(QWidget):
     def paintEvent(self, e) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        radius = self.window_radius()
+        dirty = e.rect() & self.rect()
+        inner = self.rect().adjusted(int(radius) + 1, int(radius) + 1, -int(radius) - 1, -int(radius) - 1)
+        corners = radius > 0 and not (dirty.left() >= inner.left() and dirty.right() <= inner.right()) \
+            and not (dirty.top() >= inner.top() and dirty.bottom() <= inner.bottom())
         path = self.outline()
-        p.setClipPath(path)
-        p.drawPixmap(0, 0, self.compose())
+        if corners:  # host 1.3.1: the rounded clip only when the dirty area reaches a corner (a hover repaint never does)
+            p.setClipPath(path)
+        comp = self.compose()
+        ratio = comp.devicePixelRatio() or 1.0
+        src = QRectF(dirty.x() * ratio, dirty.y() * ratio, dirty.width() * ratio, dirty.height() * ratio)
+        p.drawPixmap(QRectF(dirty), comp, src)  # only the dirty part (was: the whole window on every repaint)
         p.setClipping(False)
-        if self.window_radius() > 0:  # the window's own 1 px edge (Windows 10 / Linux; Windows 11 draws its own)
+        if radius > 0 and not inner.contains(dirty):  # the window's own 1 px edge (Windows 10 / Linux), only where the dirty area reaches it
             p.setPen(QPen(self.theme.qcolor("glass_line" if self.theme.is_dark else "line"), 1))
             p.drawPath(path.translated(0.5, 0.5))
         p.end()

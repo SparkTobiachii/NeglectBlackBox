@@ -83,26 +83,51 @@ async def fetch_url(url: str, target: Path, limit: int = INSTALLER_MAX) -> bool:
     return True
 
 
+def discard(path: Path) -> bool:
+    """Delete a file, never raise: on Windows the installer of an earlier try can still hold it (WinError 32 in the owner's log, host 1.3.0 - the
+    error ended the hello loop's round). True when it is gone."""
+    try:
+        path.unlink(missing_ok=True)
+        return True
+    except OSError as e:
+        log.info("could not remove %s: %s", path.name, e)
+        return not path.exists()
+
+
+def free_target(updates_dir: Path, version: str = "") -> Path:
+    """Where the installer is downloaded: `VRCN-Setup.exe`, or - when that file is still in use and cannot be replaced - `VRCN-Setup-<version>-<n>.exe`
+    (host 1.3.1)."""
+    updates_dir.mkdir(parents=True, exist_ok=True)
+    target = updates_dir / INSTALLER_NAME
+    if discard(target):
+        return target
+    stem = "VRCN-Setup-" + "".join(c for c in version if c.isalnum() or c in ".-")
+    for n in range(1, 50):
+        cand = updates_dir / f"{stem}-{n}.exe"
+        if discard(cand):
+            return cand
+    return updates_dir / f"{stem}-{os.getpid()}.exe"
+
+
 async def download_update(latest: dict, updates_dir: Path, bot: BotClient | None = None) -> Path | None:
     """Fetch the installer and check its SHA-256 against the one the bot announced. Returns the file only when it matches; otherwise nothing is kept."""
     if not update_wanted(latest, "0.0.0"):
         return None
-    target = Path(updates_dir) / INSTALLER_NAME
-    target.parent.mkdir(parents=True, exist_ok=True)
+    target = free_target(Path(updates_dir), str(latest.get("version") or ""))
     try:
         if latest["url"] == UPDATE_FROM_BOT:
             if bot is None:
                 return None
             await bot.download(f"/bb/v1/update/{latest['version']}", target)
         elif not await fetch_url(str(latest["url"]), target):
-            target.unlink(missing_ok=True)
+            discard(target)
             return None
     except Exception as e:
         log.info("update download failed: %s", e)
-        target.unlink(missing_ok=True)
+        discard(target)
         return None
     if not target.exists() or file_sha256(target) != str(latest["sha256"]).lower():
-        target.unlink(missing_ok=True)
+        discard(target)
         log.warning("update refused: SHA-256 does not match")
         return None
     return target
@@ -137,5 +162,5 @@ async def apply_update(latest: dict, updates_dir: Path, bot: BotClient | None = 
     return True
 
 
-__all__ = ["INSTALLER_ARGS", "INSTALLER_MAX", "INSTALLER_NAME", "UPDATE_FROM_BOT", "UPDATE_PREFIXES", "apply_update", "download_update", "fetch_url", "file_sha256",
+__all__ = ["INSTALLER_ARGS", "INSTALLER_MAX", "INSTALLER_NAME", "UPDATE_FROM_BOT", "UPDATE_PREFIXES", "apply_update", "discard", "download_update", "fetch_url", "file_sha256", "free_target",
            "fresh_env", "is_sha256", "is_version", "start_installer", "update_wanted", "version_tuple"]

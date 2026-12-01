@@ -79,15 +79,21 @@ class MainWindow(FramelessWindow):
         lay = QVBoxLayout(self.content)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        middle = QHBoxLayout()
+        # host 1.3.1: the middle (sidebar spacer, pages, right column) is one view of `views`; the settings are the other (Discord style)
+        self.views = QStackedWidget(self.content)
+        self.views.setObjectName("views")
+        self.main_view = QWidget(self.views)
+        self.main_view.setObjectName("mainView")
+        self.views.addWidget(self.main_view)
+        lay.addWidget(self.views, 1)
+        middle = QHBoxLayout(self.main_view)
         middle.setContentsMargins(0, 0, 0, 0)
         middle.setSpacing(0)
-        lay.addLayout(middle, 1)
-        self.rail_space = QWidget(self.content)
+        self.rail_space = QWidget(self.main_view)
         self.rail_space.setFixedWidth(NavRail.COLLAPSED)  # follows the sidebar mode (set_nav_mode)
         self.rail_space.installEventFilter(self)
         middle.addWidget(self.rail_space)
-        self.stack = QStackedWidget(self.content)
+        self.stack = QStackedWidget(self.main_view)
         self.stack.setObjectName("pages")
         self.stack.setContentsMargins(12, 4, 8, 0)  # host 1.2.0: one gap to the rail / right column for every page (some pages have no own margin)
         middle.addWidget(self.stack, 1)
@@ -103,7 +109,7 @@ class MainWindow(FramelessWindow):
         on_change = getattr(ctx.settings, "on_change", None)
         if callable(on_change):  # the Appearance page / Settings > Sidebar change nav.mode live
             on_change("nav.mode", lambda _k, v: ctx.call_ui(lambda: self.set_nav_mode(str(v or "expanded"), save=False)))
-        self.right = GlassFrame(self.content, edges="l", theme=theme)
+        self.right = GlassFrame(self.main_view, edges="l", theme=theme)
         self.right.setObjectName("right")
         self.right.setFixedWidth(_px(ctx.theme, "right_width", 280))
         right_scroll = QScrollArea(self.right)
@@ -249,7 +255,9 @@ class MainWindow(FramelessWindow):
             log.debug("right column state not remembered", exc_info=True)
 
     def _place_rail(self) -> None:
-        g = self.rail_space.geometry()
+        from PySide6.QtCore import QPoint, QRect
+
+        g = QRect(self.rail_space.mapTo(self.content, QPoint(0, 0)), self.rail_space.size())  # the spacer lives in the main view (host 1.3.1)
         if self.nav.mode != "icon":
             width = self.nav.docked_width()
         else:
@@ -319,18 +327,33 @@ class MainWindow(FramelessWindow):
             log.debug("right column folds not remembered", exc_info=True)
 
     def open_settings(self, key: str = "") -> QWidget:
-        """The Settings dialog (one tab per `ctx.settings_pages` entry the rights allow + General); modal, saves the settings when it closes."""
-        from vrcn_host.ui.settings_dialog import SettingsDialog
+        """The Settings (one entry per `ctx.settings_pages` entry the rights allow + General + Sidebar). Host 1.3.1: shown IN this window like
+        Discord - the settings view replaces sidebar, page and right column until it is closed (X, Esc, "Back to VRCN"); saved when it closes."""
+        from vrcn_host.ui.settings_dialog import SettingsView
 
         if self.settings_dialog is None:
-            self.settings_dialog = SettingsDialog(self.ctx, self)
+            self.settings_dialog = SettingsView(self.ctx, self.views, shell=self)
+            self.settings_dialog.closed.connect(self.close_settings)
+            self.views.addWidget(self.settings_dialog)
         else:
             self.settings_dialog.rebuild()
         if key:
             self.settings_dialog.open_key(key)
         self.nav.select(self.current_key or STATUS_KEY)
-        self.settings_dialog.open()
+        self.nav.hide()  # the floating sidebar is a child of `content`, not of the main view
+        self.views.setCurrentWidget(self.settings_dialog)
+        self.settings_dialog.setFocus(Qt.FocusReason.OtherFocusReason)
         return self.settings_dialog
+
+    def settings_open(self) -> bool:
+        return self.settings_dialog is not None and self.views.currentWidget() is self.settings_dialog
+
+    def close_settings(self) -> None:
+        """Back from the settings to the app (the page that was open stays)."""
+        self.views.setCurrentWidget(self.main_view)
+        self.nav.show()
+        self.nav.raise_()
+        self._place_rail()
 
     def open_page(self, key: str) -> QWidget | None:
         if key == SETTINGS_KEY:
@@ -370,7 +393,7 @@ class MainWindow(FramelessWindow):
         self.open_page(key if key in self.entries or key == STATUS_KEY else STATUS_KEY)
 
     def page_keys(self) -> list[str]:
-        return [STATUS_KEY, *self.entries]  # the Settings entry opens a dialog, not a page (package order; `page_order()` = rail order)
+        return [STATUS_KEY, *self.entries]  # the Settings entry opens the settings view, not a page (package order; `page_order()` = rail order)
 
     # -- account chip
     def set_account(self, name: str, status: str = "", pixmap: QPixmap | None = None) -> None:
@@ -417,6 +440,9 @@ class MainWindow(FramelessWindow):
         self._place_rail()
 
     def keyPressEvent(self, e) -> None:
+        if e.key() == Qt.Key.Key_Escape and self.settings_open():
+            self.settings_dialog.reject()  # type: ignore[union-attr]
+            return
         if e.key() == Qt.Key.Key_Escape and self.hide_on_close:
             self.hide()
             return
