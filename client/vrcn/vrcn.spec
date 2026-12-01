@@ -24,7 +24,7 @@ HOST_HIDDEN_IMPORTS = [
     "statistics", "string", "struct", "subprocess", "sys", "tempfile", "textwrap", "threading", "time", "timeit", "tomllib", "traceback", "types", "typing",
     "unicodedata", "urllib", "urllib.parse", "urllib.request", "uuid", "weakref", "webbrowser", "winreg", "xml.etree.ElementTree", "zipfile", "zlib", "zoneinfo",
 ]
-QT_MODULES = ["PySide6.QtCore", "PySide6.QtGui", "PySide6.QtWidgets", "PySide6.QtSvg", "PySide6.QtSvgWidgets", "PySide6.QtCharts", "PySide6.QtNetwork"]
+QT_MODULES = ["PySide6.QtCore", "PySide6.QtGui", "PySide6.QtWidgets", "PySide6.QtSvg", "PySide6.QtSvgWidgets", "PySide6.QtCharts", "PySide6.QtNetwork", "PySide6.QtOpenGL", "PySide6.QtOpenGLWidgets"]  # Charts needs the two OpenGL modules
 QT_EXCLUDES = [
     "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtWebEngineQuick", "PySide6.QtWebChannel", "PySide6.QtWebSockets", "PySide6.QtWebView",
     "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtQuickWidgets", "PySide6.QtQuickControls2", "PySide6.QtQuick3D", "PySide6.Qt3DCore", "PySide6.Qt3DRender",
@@ -32,7 +32,7 @@ QT_EXCLUDES = [
     "PySide6.QtBluetooth", "PySide6.QtNfc", "PySide6.QtPositioning", "PySide6.QtLocation", "PySide6.QtSensors", "PySide6.QtSerialPort", "PySide6.QtSerialBus",
     "PySide6.QtRemoteObjects", "PySide6.QtScxml", "PySide6.QtStateMachine", "PySide6.QtTextToSpeech", "PySide6.QtDataVisualization", "PySide6.QtGraphs",
     "PySide6.QtPdf", "PySide6.QtPdfWidgets", "PySide6.QtDesigner", "PySide6.QtUiTools", "PySide6.QtHelp", "PySide6.QtSql", "PySide6.QtTest", "PySide6.QtXml",
-    "PySide6.QtOpenGL", "PySide6.QtOpenGLWidgets", "PySide6.QtPrintSupport", "PySide6.QtConcurrent", "PySide6.QtDBus", "PySide6.QtHttpServer", "PySide6.QtSpatialAudio",
+    "PySide6.QtPrintSupport", "PySide6.QtConcurrent", "PySide6.QtDBus", "PySide6.QtHttpServer", "PySide6.QtSpatialAudio",
     "PySide6.QtAsyncio", "PySide6.QtNetworkAuth", "tkinter", "unittest", "pydoc", "doctest", "lib2to3", "test",
 ]
 
@@ -55,7 +55,7 @@ a = Analysis(  # noqa: F821
 # drop the Qt libraries of excluded modules that PySide6's hook still drags in (WebEngine alone is ~150 MB)
 DROP = ("WebEngine", "Qt6Quick", "Qt6Qml", "Qt6Multimedia", "Qt63D", "Qt6Pdf", "Qt6Designer", "Qt6Bluetooth", "Qt6Positioning", "Qt6Location", "Qt6Sensors",
         "Qt6Nfc", "Qt6Scxml", "Qt6RemoteObjects", "Qt6TextToSpeech", "Qt6Graphs", "Qt6DataVisualization", "Qt6SpatialAudio", "Qt6ShaderTools", "Qt6VirtualKeyboard",
-        "Qt6Labs", "opengl32sw", "d3dcompiler", "Qt6Sql", "Qt6Test", "Qt6Help", "Qt6Xml", "Qt6OpenGL", "Qt6PrintSupport", "Qt6Concurrent", "Qt6ChartsQml",
+        "Qt6Labs", "opengl32sw", "d3dcompiler", "Qt6Sql", "Qt6Test", "Qt6Help", "Qt6Xml", "Qt6PrintSupport", "Qt6Concurrent", "Qt6ChartsQml",
         "qml", "translations", "QtWebEngineProcess")
 a.binaries = [b for b in a.binaries if not any(d in b[0] for d in DROP)]
 a.datas = [d for d in a.datas if not any(x in d[0] for x in ("PySide6/qml", "PySide6\\qml", "PySide6/translations", "PySide6\\translations", "QtWebEngine"))]
