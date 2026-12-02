@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
@@ -88,6 +89,46 @@ ACCESS_WORDS = {"public": "Public", "hidden": "Friends+", "friends": "Friends", 
 # Properties); the button hides while VRChat runs (Bus.vrchat_running, sent by the package's recorder) and waits LAUNCH_WAIT_MS after a click.
 VRCHAT_LAUNCH_URL = "steam://rungameid/438100"
 LAUNCH_WAIT_MS = 45_000
+# host 2.0.1: VRChat's local profiles (launch option `--profile=<n>`, each profile keeps its own VRChat login). Two plain settings keys (any package
+# or the person may write them; the host only reads them): the profile number to start and a display label. Profile 0 = VRChat's default = the
+# plain rungameid URL above; n > 0 = Steam's run-with-arguments form `steam://run/<appid>//<args>/` (Valve's "Steam browser protocol").
+VRCHAT_APP_ID = 438100
+LAUNCH_PROFILE_KEY = "launch.profile"
+LAUNCH_LABEL_KEY = "launch.profile_label"
+MAX_PROFILE = 99
+
+
+def launch_profile(settings: Any) -> tuple[int, str]:
+    """(profile number, label) from the settings; anything missing or invalid = (0, "")."""
+    if settings is None:
+        return 0, ""
+    try:
+        raw, label = settings.get(LAUNCH_PROFILE_KEY, 0), settings.get(LAUNCH_LABEL_KEY, "")
+    except Exception:
+        return 0, ""
+    try:
+        n = int(raw)
+    except (TypeError, ValueError):
+        n = 0
+    n = n if 0 <= n <= MAX_PROFILE else 0
+    return n, str(label or "").strip()
+
+
+def launch_url(profile: int = 0) -> str:
+    """The Steam URL that starts VRChat with `profile`: 0 -> `steam://rungameid/438100` (unchanged), n -> `steam://run/438100//--profile=n/` (args
+    URL-quoted; `-` and `=` are safe path characters and stay as they are)."""
+    if profile <= 0:
+        return VRCHAT_LAUNCH_URL
+    return f"steam://run/{VRCHAT_APP_ID}//{quote(f'--profile={int(profile)}', safe='-=')}/"
+
+
+def launch_profile_text(profile: int, label: str = "") -> str:
+    """The line under the Launch VRChat button ("" when nothing is known: profile 0 without a label = the old behaviour)."""
+    if profile <= 0 and not label:
+        return ""
+    who = f" ({label})" if label else ""
+    return f"Starts VRChat profile {profile}{who}" + (" - VRChat's default profile." if profile <= 0 else ".")
+
 
 QUICK_ACTIONS: tuple[tuple[str, str, str, str], ...] = (
     ("Monitor", "eye", "page", "monitor"), ("Launch", "launch", "page", "tools.launch"), ("Overlay", "overlay", "tray", "overlay.toggle"),
@@ -181,9 +222,11 @@ class StatusPage(QWidget):
     package; the live log (tail of nebula.log, refreshed every 2 s, "Clear" empties the view until new lines arrive)."""
 
     def __init__(self, state: HostState, bus: Bus | None = None, log_file: Path | None = None, on_check: Callable[[], None] | None = None,
-                 open_url: Callable[[str], object] | None = None, parent: QWidget | None = None):
+                 open_url: Callable[[str], object] | None = None, parent: QWidget | None = None, settings: Any = None):
         super().__init__(parent)
         self.state, self.log_file, self.on_check = state, log_file, on_check
+        self.settings = settings  # host 2.0.1: launch.profile / launch.profile_label; without it the shell's ctx.settings (set_shell)
+        self._profile_hooked = False
         self.open_url = open_url or (lambda url: QDesktopServices.openUrl(QUrl(url)))
         self.session = SessionInfo()
         self.shell: Any = None
@@ -248,6 +291,10 @@ class StatusPage(QWidget):
         self.vrc_time = self.card_vrc.add_row("Time in instance", "-")[1]
         self.btn_launch = button("Launch VRChat", "primary", self.launch_vrchat, icon="play")
         self.btn_launch.setToolTip("Steam starts VRChat with your own launch options (Steam > VRChat > Properties).")
+        self.profile_note = label("", "muted")
+        self.profile_note.setObjectName("launchProfile")
+        self.profile_note.setWordWrap(True)
+        self.profile_note.hide()
         self.launch_note = label("", "muted")
         self.launch_note.setWordWrap(True)
         self.launch_note.hide()
@@ -255,6 +302,7 @@ class StatusPage(QWidget):
         launch_row.addWidget(self.btn_launch)
         launch_row.addStretch(1)
         self.card_vrc.body.addLayout(launch_row)
+        self.card_vrc.add(self.profile_note)
         self.card_vrc.add(self.launch_note)
         self._launch_timer = QTimer(self)
         self._launch_timer.setSingleShot(True)
@@ -327,6 +375,34 @@ class StatusPage(QWidget):
     def set_shell(self, shell: Any) -> None:
         self.shell = shell
         self.rebuild_actions()
+        self.hook_profile()
+        self.refresh_profile()
+
+    # -- VRChat profile of the launch (host 2.0.1)
+    def launch_settings(self) -> Any:
+        if self.settings is not None:
+            return self.settings
+        ctx = getattr(self.shell, "ctx", None)
+        return getattr(ctx, "settings", None)
+
+    def hook_profile(self) -> None:
+        """Redraw the profile line when `launch.profile*` changes (the setter may be the worker thread: hop to the UI thread via ctx.call_ui)."""
+        settings = self.launch_settings()
+        on_change = getattr(settings, "on_change", None)
+        if self._profile_hooked or not callable(on_change):
+            return
+        ctx = getattr(self.shell, "ctx", None)
+        call_ui = getattr(ctx, "call_ui", None)
+        on_change(LAUNCH_PROFILE_KEY, lambda _k, _v: call_ui(self.refresh_profile) if callable(call_ui) else None)
+        self._profile_hooked = True
+
+    def current_profile(self) -> tuple[int, str]:
+        return launch_profile(self.launch_settings())
+
+    def refresh_profile(self) -> None:
+        text = launch_profile_text(*self.current_profile())
+        self.profile_note.setText(text)
+        self.profile_note.setVisible(bool(text) and not self.session.running)
 
     def available_actions(self) -> list[tuple[str, str, str, str]]:
         shell = self.shell
@@ -371,17 +447,19 @@ class StatusPage(QWidget):
 
     # -- launch VRChat (host 1.3.3)
     def launch_vrchat(self) -> None:
-        """Hand `steam://rungameid/438100` to the system; the button waits until VRChat runs (or LAUNCH_WAIT_MS passed)."""
+        """Hand `steam://rungameid/438100` (profile 0) or `steam://run/438100//--profile=n/` (host 2.0.1) to the system; the button waits until
+        VRChat runs (or LAUNCH_WAIT_MS passed)."""
         if self.session.running:
             return
-        ok = self.open_url(VRCHAT_LAUNCH_URL)
+        profile, _label = self.current_profile()
+        ok = self.open_url(launch_url(profile))
         if ok is False:  # QDesktopServices: no handler for steam:// (Steam not installed)
             self.launch_note.setText("Could not hand the start to Steam - is Steam installed?")
             self.launch_note.show()
             return
         self.btn_launch.setEnabled(False)
         self.btn_launch.setText("Starting VRChat…")
-        self.launch_note.setText("Steam is starting VRChat.")
+        self.launch_note.setText("Steam is starting VRChat." if profile <= 0 else f"Steam is starting VRChat (profile {profile}).")
         self.launch_note.show()
         self._launch_timer.start()
 
@@ -429,6 +507,7 @@ class StatusPage(QWidget):
             return  # host 1.3.1: hidden = nothing to draw (it ran for every gamelog / join / leave event); showEvent catches up
         ses = self.session
         self.btn_launch.setVisible(not ses.running)
+        self.refresh_profile()
         if ses.running and self._launch_timer.isActive():
             self.reset_launch()
         if ses.in_room():
@@ -477,5 +556,6 @@ def labelled(text: str, widget: QWidget) -> QWidget:
 
 
 __all__ = [
-    "ACCESS_WORDS", "LAUNCH_WAIT_MS", "QUICK_ACTIONS", "VRCHAT_LAUNCH_URL", "HostState", "QuickAction", "SessionInfo", "StatusPage", "labelled", "tail_lines",
+    "ACCESS_WORDS", "LAUNCH_LABEL_KEY", "LAUNCH_PROFILE_KEY", "LAUNCH_WAIT_MS", "QUICK_ACTIONS", "VRCHAT_APP_ID", "VRCHAT_LAUNCH_URL", "HostState",
+    "QuickAction", "SessionInfo", "StatusPage", "labelled", "launch_profile", "launch_profile_text", "launch_url", "tail_lines",
 ]
