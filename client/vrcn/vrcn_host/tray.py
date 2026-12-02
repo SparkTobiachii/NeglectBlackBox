@@ -17,7 +17,7 @@ class Tray:
         self.ctx, self.on_toggle, self.on_quit = ctx, on_toggle, on_quit
         self.available = QSystemTrayIcon.isSystemTrayAvailable()
         self.icon = QSystemTrayIcon(QIcon(icon_path) if icon_path else QIcon(), parent)
-        self.icon.setToolTip("VRCN")
+        self.icon.setToolTip("Nebula")
         self.menu = QMenu(parent)
         self.icon.setContextMenu(self.menu)
         self.icon.activated.connect(self._activated)
@@ -28,7 +28,7 @@ class Tray:
     def rebuild(self) -> None:
         """The menu: Show / hide, the package's actions the rights allow, Quit."""
         self.menu.clear()
-        show = QAction("Show / hide VRCN", self.menu)
+        show = QAction("Show / hide Nebula", self.menu)
         show.triggered.connect(lambda _=False: self.on_toggle())
         self.menu.addAction(show)
         actions = sorted((a for a in self.ctx.tray_actions if self.ctx.has(*a.needs)), key=lambda a: (a.order, a.key))
@@ -39,7 +39,7 @@ class Tray:
                 act.triggered.connect(lambda _=False, cb=a.callback: self._run(cb))
                 self.menu.addAction(act)
         self.menu.addSeparator()
-        quit_ = QAction("Quit VRCN", self.menu)
+        quit_ = QAction("Quit Nebula", self.menu)
         quit_.triggered.connect(lambda _=False: self.on_quit())
         self.menu.addAction(quit_)
 

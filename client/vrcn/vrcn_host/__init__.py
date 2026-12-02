@@ -1,4 +1,4 @@
-"""vrcn_host - stage 1 of VRCN, the Neglect companion program for VRChat (PySide6, Windows).
+"""vrcn_host - stage 1 of Nebula (named VRCN up to host 1.3.4), the Neglect companion program for VRChat (PySide6, Windows).
 
 The host is public (repository ztvx/NeglectBlackBox, copied 1:1 from client/vrcn of the private NeglectBot repository by scripts/vrcn_sync_public.py).
 It holds no Neglect logic and no Neglect data: Discord login, device key + request, updater, status window, and the loader of stage 2 (the signed

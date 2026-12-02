@@ -1,7 +1,7 @@
 """vrcn_host.identity - this PC's Ed25519 device key, ported 1:1 from client/blackbox_reader/reader.py.
 
 The file format of device.json (`server`, `key` = base64 of the DPAPI-wrapped seed, `pub` = base64 verify key, `device_id` = sha256(pub)[:20]) is the
-reader's: VRCN takes the reader's file over (paths.migrate_from_blackbox) and keeps the same device_id, so an approved PC stays approved.
+reader's: Nebula takes the reader's file over (paths.migrate_from_blackbox) and keeps the same device_id, so an approved PC stays approved.
 On Windows the seed is wrapped by DPAPI (user bound); elsewhere the file is simply not world readable (`protect` / `unprotect` are no-ops)."""
 
 from __future__ import annotations

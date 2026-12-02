@@ -26,7 +26,7 @@ from vrcn_host.version import CONTRACTS_VERSION, HOST_VERSION
 log = logging.getLogger("vrcn.bot")
 
 DEFAULT_SERVER = "https://crm.neglect404.org"
-USER_AGENT = f"VRCN/{HOST_VERSION}"
+USER_AGENT = f"Nebula/{HOST_VERSION}"
 DOWNLOAD_MAX = 200 * 1024 * 1024
 TIMEOUT = aiohttp.ClientTimeout(total=30)
 DOWNLOAD_TIMEOUT = aiohttp.ClientTimeout(total=300, sock_read=60)

@@ -2,7 +2,7 @@
   "format": "vrcntheme",
   "version": 1,
   "name": "Midnight Glass",
-  "author": "VRCN",
+  "author": "Nebula",
   "base": "vrcn_noir",
   "overrides": {
     "bg0": "#0b0812",

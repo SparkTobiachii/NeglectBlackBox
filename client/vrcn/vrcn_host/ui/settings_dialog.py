@@ -68,7 +68,7 @@ class GeneralPage(QWidget):
         self.btn_appearance = button("Open Appearance…", "secondary", self._open_appearance)
         self.btn_appearance.setVisible(any(p.key == APPEARANCE_KEY for p in ctx.settings_pages))
         form.addRow("", self.btn_appearance)
-        note = label("Data: %APPDATA%\\VRCN - program and package: %LOCALAPPDATA%\\VRCN. A change of the hotkey applies at once; themes apply live and are "
+        note = label("Data: %APPDATA%\\Nebula - program and package: %LOCALAPPDATA%\\Nebula. A change of the hotkey applies at once; themes apply live and are "
                      "remembered. Colours, fonts, radius, density, wallpaper and custom QSS live on the Appearance page.", "muted")
         note.setWordWrap(True)
         form.addRow(note)
@@ -143,7 +143,7 @@ class SettingsView(QWidget):
         self.list.setObjectName("settingsnav")
         self.list.setFrameShape(QListWidget.Shape.NoFrame)
         sl.addWidget(self.list, 1)
-        self.back = button("Back to VRCN", "ghost", self.reject)
+        self.back = button("Back to Nebula", "ghost", self.reject)
         sl.addWidget(self.back)
         row.addWidget(self.side)
         body = QWidget(self)
@@ -236,7 +236,7 @@ class SettingsView(QWidget):
             log.warning("settings not saved", exc_info=True)
 
     def reject(self) -> None:
-        """Leave the settings (the close button, Esc, "Back to VRCN"): save, then `closed` (the shell shows the app again)."""
+        """Leave the settings (the close button, Esc, "Back to Nebula"): save, then `closed` (the shell shows the app again)."""
         self.save()
         self.closed.emit()
 

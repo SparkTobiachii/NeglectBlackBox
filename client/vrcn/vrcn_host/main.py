@@ -1,7 +1,7 @@
-"""vrcn_host.main - the program. `python -m vrcn_host.main <mode>` / `VRCN.exe <mode>`:
+"""vrcn_host.main - the program. `python -m vrcn_host.main <mode>` / `Nebula.exe <mode>` (Nebula = VRCN up to host 1.3.4):
 
   run                 what autostart runs (window hidden in the tray when a tray exists)
-  show                run, and show the window (when VRCN already runs: ask that copy to show its window)
+  show                run, and show the window (when Nebula already runs: ask that copy to show its window)
   selftest            headless (offscreen): identity, theme (QSS of every built-in theme), shell, database, package store, worker; writes selftest.txt;
                       exit 0 = ok. No network.
   pkg-selftest <zip> [--unsigned]  import every module of a package zip inside this runtime (offscreen); lists what fails. The safety belt of the
@@ -9,7 +9,8 @@
   wipe                remove stage 2 (package folder, Neglect database, caches) and exit
   --no-pkg            with run / show: stage 1 only, the package is neither fetched nor loaded
 
-Lifecycle (run / show): single instance -> paths.migrate_from_blackbox -> identity (create + register + Discord link on the first start) -> worker thread
+Lifecycle (run / show): single instance -> paths.migrate_from_vrcn (host 2.0.0: copy %APPDATA%\\VRCN once) -> paths.migrate_from_blackbox
+-> paths.cleanup_old_program -> identity (create + register + Discord link on the first start) -> worker thread
 -> window + tray + hotkey -> hello loop every 300 s (HELLO_EVERY): `pending` -> status page only; `approved` + `package` -> package.ensure + load (a
 package that arrives while another is loaded relaunches the program); `403 revoked / not staff` or `package: null` -> package.wipe + relaunch in stage 1.
 Updates of the host come from hello's `latest_host` (updater.apply_update ends the process when the installer starts)."""
@@ -64,7 +65,7 @@ def _setup_logging(paths) -> None:
 
 
 def assets_dir() -> Path:
-    """The bundled assets. In the frozen exe this file is the ENTRY script (next to VRCN.exe), while the datas live under `_internal`
+    """The bundled assets. In the frozen exe this file is the ENTRY script (next to Nebula.exe), while the datas live under `_internal`
     (`sys._MEIPASS`), so the folder is taken from there."""
     base = getattr(sys, "_MEIPASS", None)
     if base:
@@ -361,7 +362,7 @@ def selftest(paths, out=print) -> int:
 
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     problems: list[str] = []
-    with tempfile.TemporaryDirectory(prefix="vrcn-selftest-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="nebula-selftest-") as tmp:
         from vrcn_host import package
         from vrcn_host.paths import temp_paths
 
@@ -511,7 +512,7 @@ def run(paths, mode: str, no_pkg: bool) -> int:
 
     from vrcn_host.botclient import DEFAULT_SERVER
     from vrcn_host.identity import Identity
-    from vrcn_host.paths import migrate_from_blackbox
+    from vrcn_host.paths import cleanup_old_program, migrate_from_blackbox, migrate_from_vrcn
     from vrcn_host.single import SingleInstance
 
     single = SingleInstance(paths.appdata)
@@ -519,7 +520,9 @@ def run(paths, mode: str, no_pkg: bool) -> int:
         if mode == "show":
             single.ask_running_copy_to_show()
         return 0
+    migrate_from_vrcn(paths)  # host 2.0.0 (VRCN -> Nebula): before the reader's take-over, VRCN's data is the newer one
     migrate_from_blackbox(paths)
+    cleanup_old_program(paths)
     identity = Identity(paths.appdata)
     first = not identity.ready
     if first:
@@ -527,7 +530,7 @@ def run(paths, mode: str, no_pkg: bool) -> int:
     if sys.platform == "win32":
         os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
     app = QApplication.instance() or QApplication([sys.argv[0]])
-    app.setApplicationName("VRCN")
+    app.setApplicationName("Nebula")
     app.setQuitOnLastWindowClosed(False)  # type: ignore[attr-defined]
     from vrcn_host.ui import list_style, wheel_guard
 

@@ -2,7 +2,7 @@
   "format": "vrcntheme",
   "version": 1,
   "name": "Graphite",
-  "author": "VRCN",
+  "author": "Nebula",
   "base": "vrcn_noir",
   "overrides": {
     "bg0": "#131417",

@@ -1,4 +1,4 @@
-"""vrcn_host.theme - the theme engine of VRCN: named base themes (themes.py), user overrides, a Discord-like QSS template (base.qss), a matching QPalette,
+"""vrcn_host.theme - the theme engine of Nebula: named base themes (themes.py), user overrides, a Discord-like QSS template (base.qss), a matching QPalette,
 tinted SVG icons, `.vrcntheme` files and the settings keys that persist all of it.
 
 Rule for every widget (host and package): NO literal colours. Colours come from `ctx.theme.color("accent")` / `rgba("text", .1)` AT PAINT TIME, from
@@ -532,7 +532,7 @@ class Theme:
             rev = int(settings.get("theme.rev", 0) or 0)
         except (TypeError, ValueError):
             rev = 0
-        if rev < THEME_REV:  # host 1.2.0: an untouched Midnight (the old default) becomes the new default VRCN Noir once
+        if rev < THEME_REV:  # host 1.2.0: an untouched Midnight (the old default) becomes the new default VRCN Noir (Nebula Noir since 2.0.0) once
             if self.base == "midnight" and not self.overrides and not self.custom_qss:
                 self.base = DEFAULT_THEME
             settings.set("theme.rev", THEME_REV)
@@ -579,14 +579,14 @@ class Theme:
 
     @staticmethod
     def themes_dir(paths) -> Path:
-        """`%APPDATA%\\VRCN\\themes` - the user's `.vrcntheme` files."""
+        """`%APPDATA%\\Nebula\\themes` - the user's `.vrcntheme` files."""
         return Path(paths.appdata) / "themes"
 
     def available_themes(self, paths=None) -> dict[str, dict[str, Any]]:
         """key -> `.vrcntheme` document (+ "file", "builtin"): the bundled presets of assets/themes, then the user's files (same key = the user wins)."""
         out: dict[str, dict[str, Any]] = {}
         for name in THEMES:  # always, even without preset files
-            out[name] = {"format": "vrcntheme", "name": NAMES.get(name, name.title()), "author": "VRCN", "base": name, "overrides": {}, "custom_qss": "", "builtin": True, "file": ""}
+            out[name] = {"format": "vrcntheme", "name": NAMES.get(name, name.title()), "author": "Nebula", "base": name, "overrides": {}, "custom_qss": "", "builtin": True, "file": ""}
         folders = [self.assets / "themes"] + ([self.themes_dir(paths)] if paths is not None else [])
         for folder in folders:
             if not folder.is_dir():

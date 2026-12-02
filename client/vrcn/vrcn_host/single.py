@@ -1,4 +1,4 @@
-"""vrcn_host.single - one VRCN per user: a named mutex + a named event on Windows (the second copy asks the first to show its window, like the reader);
+"""vrcn_host.single - one Nebula per user: a named mutex + a named event on Windows (the second copy asks the first to show its window, like the reader);
 a file lock in the data folder plus a flag file elsewhere (development on Linux)."""
 
 from __future__ import annotations
@@ -12,8 +12,8 @@ from pathlib import Path
 
 log = logging.getLogger("vrcn.single")
 
-MUTEX_NAME = "Local\\VRCN-single-instance"
-SHOW_EVENT_NAME = "Local\\VRCN-show-window"
+MUTEX_NAME = "Local\\Nebula-single-instance"  # VRCN-single-instance up to host 1.3.4 (the installer ends a running VRCN.exe)
+SHOW_EVENT_NAME = "Local\\Nebula-show-window"
 
 
 class SingleInstance:
@@ -36,7 +36,7 @@ class SingleInstance:
         import fcntl
 
         self.folder.mkdir(parents=True, exist_ok=True)
-        self._lock_file = open(self.folder / "vrcn.lock", "w")  # noqa: SIM115 - held for the life of the process
+        self._lock_file = open(self.folder / "nebula.lock", "w")  # noqa: SIM115 - held for the life of the process
         try:
             fcntl.flock(self._lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:

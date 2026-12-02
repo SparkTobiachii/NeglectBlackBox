@@ -2,7 +2,7 @@
   "format": "vrcntheme",
   "version": 1,
   "name": "Rose",
-  "author": "VRCN",
+  "author": "Nebula",
   "base": "daylight",
   "overrides": {
     "bg0": "#f3e4e8",

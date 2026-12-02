@@ -1,10 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec of the VRCN host (onedir, windowless). Build on a Windows runner:  pyinstaller client/vrcn/vrcn.spec   (.github/workflows/vrcn.yml)
+"""PyInstaller spec of the Nebula host (named VRCN up to 1.3.4; onedir, windowless). Build on a Windows runner:  pyinstaller client/vrcn/vrcn.spec   (.github/workflows/vrcn.yml)
 
 Only the Qt modules the host and the package use are bundled (QtCore/Gui/Widgets/Svg/SvgWidgets/Charts/Network); WebEngine, Quick/QML, 3D, Multimedia,
 Bluetooth, ... are excluded (they are the bulk of PySide6). HOST_HIDDEN_IMPORTS lists the stdlib modules the stage 2 package may import: the package is pure
-Python loaded at run time, so PyInstaller cannot see its imports - everything the package needs must be named here (`VRCN.exe pkg-selftest <zip>` proves it).
-Host 1.2.0 adds pyopenvr (`openvr`) with its 64-bit DLL for the SteamVR notifications; `VRCN.exe selftest` imports it."""
+Python loaded at run time, so PyInstaller cannot see its imports - everything the package needs must be named here (`Nebula.exe pkg-selftest <zip>` proves it).
+Host 1.2.0 adds pyopenvr (`openvr`) with its 64-bit DLL for the SteamVR notifications; `Nebula.exe selftest` imports it."""
 
 import importlib.util
 import os
@@ -72,7 +72,7 @@ exe = EXE(  # noqa: F821
     a.scripts,
     [],
     exclude_binaries=True,
-    name="VRCN",
+    name="Nebula",  # host 2.0.0: dist\Nebula\Nebula.exe (VRCN.exe up to 1.3.4)
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -82,5 +82,5 @@ exe = EXE(  # noqa: F821
     icon=str(HERE / "vrcn_host" / "assets" / "logo.ico"),
     version=None,
 )
-coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="VRCN")  # noqa: F821
-os.environ["VRCN_BUILT_VERSION"] = HOST_VERSION
+coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="Nebula")  # noqa: F821
+os.environ["NEBULA_BUILT_VERSION"] = HOST_VERSION

@@ -2,7 +2,7 @@
   "format": "vrcntheme",
   "version": 1,
   "name": "Forest",
-  "author": "VRCN",
+  "author": "Nebula",
   "base": "midnight",
   "overrides": {
     "bg0": "#121a14",

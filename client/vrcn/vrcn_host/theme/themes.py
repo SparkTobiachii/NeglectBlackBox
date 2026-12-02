@@ -1,4 +1,4 @@
-"""vrcn_host.theme.themes - the built-in base themes of VRCN as complete semantic token sets.
+"""vrcn_host.theme.themes - the built-in base themes of Nebula as complete semantic token sets.
 
 Every theme has the SAME keys (`KEYS`; tests/vrcn/test_theme_engine.py checks it). The names are semantic, not colour names, so the Appearance page
 and `.vrcntheme` files address "the hover colour" and not "that red":
@@ -107,7 +107,7 @@ THEMES: dict[str, dict[str, str]] = {
 }
 DEFAULT_THEME = "vrcn_noir"
 # display names of the built-in bases (the Appearance gallery, the General settings page)
-NAMES: dict[str, str] = {"vrcn_noir": "VRCN Noir", "vrcn_light": "VRCN Light", "midnight": "Midnight", "daylight": "Daylight", "noir": "Noir", "amoled": "AMOLED"}
+NAMES: dict[str, str] = {"vrcn_noir": "Nebula Noir", "vrcn_light": "Nebula Light", "midnight": "Midnight", "daylight": "Daylight", "noir": "Noir", "amoled": "AMOLED"}
 # the twin a theme falls back to when `mode` asks for the other brightness (Theme.effective_base)
 LIGHT_TWIN: dict[str, str] = {"vrcn_noir": "vrcn_light", "midnight": "daylight", "noir": "vrcn_light", "amoled": "daylight"}
 DARK_TWIN: dict[str, str] = {"vrcn_light": "vrcn_noir", "daylight": "midnight"}

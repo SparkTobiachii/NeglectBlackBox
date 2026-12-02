@@ -2,7 +2,7 @@
   "format": "vrcntheme",
   "version": 1,
   "name": "Ocean",
-  "author": "VRCN",
+  "author": "Nebula",
   "base": "midnight",
   "overrides": {
     "bg0": "#0f1923",

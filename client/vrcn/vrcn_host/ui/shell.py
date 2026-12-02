@@ -68,7 +68,7 @@ class ErrorPage(QWidget):
 
 
 class MainWindow(FramelessWindow):
-    def __init__(self, ctx: AppContext, status_page: QWidget | None = None, logo: str = "", title: str = "VRCN"):
+    def __init__(self, ctx: AppContext, status_page: QWidget | None = None, logo: str = "", title: str = "Nebula"):
         theme = ctx.theme if isinstance(ctx.theme, Theme) else None
         super().__init__(title, logo, theme=theme)
         self.ctx = ctx
@@ -330,7 +330,7 @@ class MainWindow(FramelessWindow):
 
     def open_settings(self, key: str = "") -> QWidget:
         """The Settings (one entry per `ctx.settings_pages` entry the rights allow + General + Sidebar). Host 1.3.1: shown IN this window like
-        Discord - the settings view replaces sidebar, page and right column until it is closed (X, Esc, "Back to VRCN"); saved when it closes."""
+        Discord - the settings view replaces sidebar, page and right column until it is closed (X, Esc, "Back to Nebula"); saved when it closes."""
         from vrcn_host.ui.settings_dialog import SettingsView
 
         if self.settings_dialog is None:

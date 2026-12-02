@@ -2,7 +2,7 @@
   "format": "vrcntheme",
   "version": 1,
   "name": "Daylight",
-  "author": "VRCN",
+  "author": "Nebula",
   "base": "daylight",
   "overrides": {},
   "custom_qss": ""

@@ -348,7 +348,7 @@ async def ensure(bot, paths, hello_package: dict | None, bus=None, pubkey: str |
 
 # ---------------------------------------------------------------- pkg-selftest (import every module of a zip inside this runtime)
 def selftest_package(zip_path: Path, pubkey: str | None = None, out=print) -> int:
-    """`VRCN.exe pkg-selftest <zip>`: structural checks, signature (when a key is known), then import every module of the package in a temp folder.
+    """`Nebula.exe pkg-selftest <zip>`: structural checks, signature (when a key is known), then import every module of the package in a temp folder.
     Prints the missing imports; returns 0 when everything imports, 1 when a module failed, 2 when the zip is refused."""
     key = hv.PKG_PUBKEY if pubkey is None else pubkey  # pubkey "" = `pkg-selftest --unsigned`: a throwaway-signed or unsigned zip, no signature check
     try:

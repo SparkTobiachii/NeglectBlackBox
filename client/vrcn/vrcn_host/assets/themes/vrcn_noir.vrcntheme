@@ -1,8 +1,8 @@
 {
   "format": "vrcntheme",
   "version": 1,
-  "name": "VRCN Noir",
-  "author": "VRCN",
+  "name": "Nebula Noir",
+  "author": "Nebula",
   "base": "vrcn_noir",
   "overrides": {},
   "custom_qss": ""

@@ -353,7 +353,7 @@ class AccountChip(QFrame, ThemeAware):
 
 
 class PageHeader(QWidget):
-    """The ONE page header of VRCN (host 1.3.0): title (role h1, `#pageTitle`), a muted subtitle (`#pageSubtitle`), page actions on the right
+    """The ONE page header of Nebula (host 1.3.0): title (role h1, `#pageTitle`), a muted subtitle (`#pageSubtitle`), page actions on the right
     (`actions`, a QHBoxLayout). Every page uses it - the package's base classes, the tools pages and `add_page_header` for the rest."""
 
     def __init__(self, title: str, subtitle: str = "", parent: QWidget | None = None):
@@ -716,7 +716,7 @@ class NavRail(QFrame, ThemeAware):
     PANEL_INSET = 6
     FADE_PX = 28
 
-    def __init__(self, parent: QWidget | None = None, groups: tuple[str, ...] | None = None, theme: Theme | None = None, brand: str = "VRCN", logo: str = ""):
+    def __init__(self, parent: QWidget | None = None, groups: tuple[str, ...] | None = None, theme: Theme | None = None, brand: str = "Nebula", logo: str = ""):
         super().__init__(parent)
         self._theme = theme
         self.setObjectName("nav")

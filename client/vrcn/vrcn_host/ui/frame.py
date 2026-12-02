@@ -354,7 +354,7 @@ def rounded_path(r: QRectF, radius: float, corners: str = "all") -> QPainterPath
 def paint_glass(widget: QWidget, p: QPainter, rect: QRectF | None = None, radius: float = 0.0, tint: str = "glass_bg", edges: str = "",
                 theme: Theme | None = None, corners: str = "all") -> None:
     """Paint a glass surface into `rect` of `widget` (default: the whole widget): the crop of the window's blurred backdrop, the `tint` token over it,
-    and a 1 px `glass_line` edge - all edges ("all", with `radius`) or only some ("l", "r", "t", "b" combined, e.g. "rb"). Outside a VRCN window (no
+    and a 1 px `glass_line` edge - all edges ("all", with `radius`) or only some ("l", "r", "t", "b" combined, e.g. "rb"). Outside a Nebula window (no
     RootWidget) or with `glass_opacity` 1 the tint alone is painted (it is then opaque)."""
     t = theme if theme is not None else Theme.current()
     r = QRectF(widget.rect()) if rect is None else QRectF(rect)
@@ -504,7 +504,7 @@ class TitleBar(GlassFrame):
 class FramelessWindow(QMainWindow):
     """A QMainWindow without the native frame. `content` holds the real UI; `close_requested()` is what the X does (the shell hides to the tray)."""
 
-    def __init__(self, title: str = "VRCN", logo: str = "", parent: QWidget | None = None, theme: Theme | None = None):
+    def __init__(self, title: str = "Nebula", logo: str = "", parent: QWidget | None = None, theme: Theme | None = None):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowMinMaxButtonsHint)

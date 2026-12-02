@@ -1,4 +1,4 @@
-/* VRCN base.qss - the one stylesheet template of the host (host 1.2.0: burgundy noir glass; Discord-like structure). Every colour is a `{token}` from theme/themes.py resolved by Theme.qss();
+/* Nebula base.qss - the one stylesheet template of the host (host 1.2.0: burgundy noir glass; Discord-like structure). Every colour is a `{token}` from theme/themes.py resolved by Theme.qss();
    sizes come from the density + radius tokens. Only properties Qt's stylesheet parser knows (no shadows, transitions, letter-spacing, text-transform).
    Selectors are objectNames (#nav, #card, ...) and dynamic properties (role, tone, level) that vrcn_host/ui/widgets.py sets. */
 

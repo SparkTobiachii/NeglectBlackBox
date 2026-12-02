@@ -178,7 +178,7 @@ class QuickAction(QToolButton):
 class StatusPage(QWidget):
     """The host's Status page (host 1.3.0 layout): page header + version pill; This PC | Program; VRChat session (world, instance, players, time
     from the Bus) | Quick actions (only actions that exist: `set_shell(window)` lets the page open nav entries / run tray actions); the Neglect
-    package; the live log (tail of vrcn.log, refreshed every 2 s, "Clear" empties the view until new lines arrive)."""
+    package; the live log (tail of nebula.log, refreshed every 2 s, "Clear" empties the view until new lines arrive)."""
 
     def __init__(self, state: HostState, bus: Bus | None = None, log_file: Path | None = None, on_check: Callable[[], None] | None = None,
                  open_url: Callable[[str], object] | None = None, parent: QWidget | None = None):
@@ -198,7 +198,7 @@ class StatusPage(QWidget):
         lay = QVBoxLayout(inner)
         lay.setContentsMargins(20, 16, 20, 16)
         lay.setSpacing(12)
-        self.header = PageHeader("Status", "Your VRCN at a glance: this PC, the program, VRChat and the log.")
+        self.header = PageHeader("Status", "Your Nebula at a glance: this PC, the program, VRChat and the log.")
         self.version_pill = Pill(f"v{HOST_VERSION} · contract {CONTRACTS_VERSION}", "plain")
         self.header.actions.addWidget(self.version_pill, 0, Qt.AlignmentFlag.AlignTop)
         lay.addWidget(self.header)

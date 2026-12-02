@@ -2,7 +2,7 @@
   "format": "vrcntheme",
   "version": 1,
   "name": "Frost",
-  "author": "VRCN",
+  "author": "Nebula",
   "base": "vrcn_light",
   "overrides": {
     "bg0": "#e6edf4",

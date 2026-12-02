@@ -1,4 +1,4 @@
-"""vrcn_host.contracts - the plugin contract between the VRCN host (stage 1, public) and the Neglect package `vrcn_pkg` (stage 2, private).
+"""vrcn_host.contracts - the plugin contract between the Nebula host (named VRCN up to 1.3.4; stage 1, public) and the Neglect package `vrcn_pkg` (stage 2, private).
 
 FROZEN at CONTRACTS_VERSION = 1 (vrcn_host/version.py). A change here is a new contract version and goes through the integrator (workstream A) only;
 every package module imports from this file and nothing else of the host.
@@ -160,10 +160,10 @@ BUS_SIGNALS: tuple[str, ...] = (
 # ---------------------------------------------------------------- protocols the host provides
 @runtime_checkable
 class Paths(Protocol):
-    """Where VRCN keeps its files (vrcn_host/paths.py). %APPDATA%\\VRCN for data, %LOCALAPPDATA%\\VRCN for program + package + updates."""
+    """Where Nebula keeps its files (vrcn_host/paths.py). %APPDATA%\\Nebula for data, %LOCALAPPDATA%\\Nebula for program + package + updates."""
 
-    appdata: Path  # %APPDATA%\VRCN
-    localdata: Path  # %LOCALAPPDATA%\VRCN
+    appdata: Path  # %APPDATA%\Nebula (%APPDATA%\VRCN up to host 1.3.4)
+    localdata: Path  # %LOCALAPPDATA%\Nebula
     device_file: Path  # appdata/device.json (taken over from the Black Box reader: same device_id)
     settings_file: Path  # appdata/settings.json
     personal_db: Path  # appdata/vrcn.sqlite3 - friend log, favourites, account vault (stays on the PC)
@@ -268,7 +268,7 @@ class LocalDb(Protocol):
 # ---------------------------------------------------------------- protocols filled by the package (workstream B accounts, F overlay)
 @runtime_checkable
 class VrcApi(Protocol):
-    """The VRChat REST API of the ACTIVE account (aiohttp, own User-Agent `VRCN/<version>`, 429 Retry-After, TTL cache, at most 2 requests at once).
+    """The VRChat REST API of the ACTIVE account (aiohttp, own User-Agent `VRCN/<version>` of the package, 429 Retry-After, TTL cache, at most 2 requests at once).
     `ttl` seconds > 0 answers a GET from the cache when it is that fresh. Raises `ApiError(status, text)`; 401 marks the account for a re-login."""
 
     user_id: str  # usr_ of the active account ("" when nobody is logged in)

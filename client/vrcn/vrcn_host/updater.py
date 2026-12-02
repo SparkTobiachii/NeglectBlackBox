@@ -26,7 +26,7 @@ UPDATE_PREFIXES = (
     "https://github.com/SparkTobiachii/NeglectBotDashboard/releases/download/",
 )
 UPDATE_FROM_BOT = "bot"
-INSTALLER_NAME = "VRCN-Setup.exe"
+INSTALLER_NAME = "Nebula-Setup.exe"  # the local file name only (hosts <= 1.3.4 save VRCN-Setup.exe); the bot / GitHub name does not matter
 INSTALLER_MAX = 200 * 1024 * 1024
 INSTALLER_ARGS = ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART")
 
@@ -95,13 +95,13 @@ def discard(path: Path) -> bool:
 
 
 def free_target(updates_dir: Path, version: str = "") -> Path:
-    """Where the installer is downloaded: `VRCN-Setup.exe`, or - when that file is still in use and cannot be replaced - `VRCN-Setup-<version>-<n>.exe`
+    """Where the installer is downloaded: `Nebula-Setup.exe`, or - when that file is still in use and cannot be replaced - `Nebula-Setup-<version>-<n>.exe`
     (host 1.3.1)."""
     updates_dir.mkdir(parents=True, exist_ok=True)
     target = updates_dir / INSTALLER_NAME
     if discard(target):
         return target
-    stem = "VRCN-Setup-" + "".join(c for c in version if c.isalnum() or c in ".-")
+    stem = "Nebula-Setup-" + "".join(c for c in version if c.isalnum() or c in ".-")
     for n in range(1, 50):
         cand = updates_dir / f"{stem}-{n}.exe"
         if discard(cand):
