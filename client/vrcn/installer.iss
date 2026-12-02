@@ -157,7 +157,7 @@ var
   OldDir: String;
   I: Integer;
 begin
-  { VRCN (host <= 1.3.4) lived in {localappdata}\VRCN. Its data (%APPDATA%\VRCN) is NOT touched here. }
+  // VRCN (host <= 1.3.4) lived in the VRCN folder under localappdata. Its data (%APPDATA%\VRCN) is NOT touched here.
   RegDeleteValue(HKCU, RunKey, 'VRCN');
   DeleteFile(ExpandConstant('{userprograms}\VRCN.lnk'));
   DeleteFile(ExpandConstant('{userdesktop}\VRCN.lnk'));
