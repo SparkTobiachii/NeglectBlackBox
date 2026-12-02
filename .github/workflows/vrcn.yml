@@ -1,8 +1,9 @@
-name: VRCN host (Windows)
+name: Nebula host (Windows)
 
-# Builds the VRCN host (stage 1 of the Neglect companion program) on a Windows runner: a onedir exe (PySide6, Python bundled), a per-user installer with
-# autostart (replaces the Black Box reader), and SHA-256 sums. It starts by itself when the host code changes on main or by hand (Actions > Run workflow).
-# Every new HOST_VERSION in client/vrcn/vrcn_host/version.py becomes a GitHub release `vrcn-v<version>` (installer + SHA256SUMS.txt). This repository is
+# Builds the Nebula host (stage 1 of the Neglect companion program; named VRCN up to host 1.3.4) on a Windows runner: a onedir exe (PySide6, Python bundled), a per-user installer with
+# autostart (replaces VRCN and the Black Box reader), and SHA-256 sums. It starts by itself when the host code changes on main or by hand (Actions > Run workflow).
+# Every new HOST_VERSION in client/vrcn/vrcn_host/version.py becomes a GitHub release `nebula-v<version>` (installer + SHA256SUMS.txt; up to 1.3.4 the
+# releases were `vrcn-v<version>` with VRCN-Setup.exe - the bot reads both and serves the newest to the old hosts under its own route, so no old name is needed). This repository is
 # public, so the bot finds the release by itself (no secret), checks the SHA-256 and offers it to every PC. The stage 2 package is NOT in this repository.
 
 on:
@@ -38,7 +39,7 @@ jobs:
         working-directory: client/vrcn
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m vrcn_host.main selftest; if ($LASTEXITCODE -ne 0) { throw "selftest of the source failed" }; type "$env:APPDATA\VRCN\selftest.txt"
+        run: python -m vrcn_host.main selftest; if ($LASTEXITCODE -ne 0) { throw "selftest of the source failed" }; type "$env:APPDATA\Nebula\selftest.txt"
 
       - name: Build the exe (onedir, windowless)
         run: pyinstaller --noconfirm --clean --distpath dist --workpath build client/vrcn/vrcn.spec
@@ -49,12 +50,12 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          Remove-Item "$env:APPDATA\VRCN\selftest.txt", "$env:APPDATA\VRCN\crash.txt" -ErrorAction SilentlyContinue
-          $p = Start-Process -FilePath dist\VRCN\VRCN.exe -ArgumentList "selftest" -PassThru
+          Remove-Item "$env:APPDATA\Nebula\selftest.txt", "$env:APPDATA\Nebula\crash.txt" -ErrorAction SilentlyContinue
+          $p = Start-Process -FilePath dist\Nebula\Nebula.exe -ArgumentList "selftest" -PassThru
           if (-not $p.WaitForExit(180000)) { $p.Kill(); Write-Host "the exe did not finish in 180 s (a dialog or a hang)" }
-          foreach ($f in "selftest.txt", "crash.txt", "logs\vrcn.log") { $path = Join-Path "$env:APPDATA\VRCN" $f; if (Test-Path $path) { Write-Host "--- $f"; Get-Content $path } }
+          foreach ($f in "selftest.txt", "crash.txt", "logs\nebula.log") { $path = Join-Path "$env:APPDATA\Nebula" $f; if (Test-Path $path) { Write-Host "--- $f"; Get-Content $path } }
           if (-not $p.HasExited -or $p.ExitCode -ne 0) { throw "selftest of the exe failed" }
-          "{0:N1} MB in dist\VRCN" -f ((Get-ChildItem dist\VRCN -Recurse | Measure-Object Length -Sum).Sum / 1MB) | Add-Content $env:GITHUB_STEP_SUMMARY
+          "{0:N1} MB in dist\Nebula" -f ((Get-ChildItem dist\Nebula -Recurse | Measure-Object Length -Sum).Sum / 1MB) | Add-Content $env:GITHUB_STEP_SUMMARY
 
       - name: Build the installer
         run: |
@@ -64,16 +65,16 @@ jobs:
       - name: SHA-256
         shell: pwsh
         run: |
-          Copy-Item dist\VRCN-Setup.exe "dist\VRCN-Setup-${{ steps.ver.outputs.version }}.exe"
-          Get-FileHash dist\VRCN-Setup.exe, "dist\VRCN-Setup-${{ steps.ver.outputs.version }}.exe" -Algorithm SHA256 |
+          Copy-Item dist\Nebula-Setup.exe "dist\Nebula-Setup-${{ steps.ver.outputs.version }}.exe"
+          Get-FileHash dist\Nebula-Setup.exe, "dist\Nebula-Setup-${{ steps.ver.outputs.version }}.exe" -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Tee-Object -FilePath dist\SHA256SUMS.txt
           Get-Content dist\SHA256SUMS.txt | Out-String | Add-Content $env:GITHUB_STEP_SUMMARY
 
       - uses: actions/upload-artifact@v4
         with:
-          name: vrcn-${{ steps.ver.outputs.version }}
+          name: nebula-${{ steps.ver.outputs.version }}
           path: |
-            dist/VRCN-Setup.exe
+            dist/Nebula-Setup.exe
             dist/SHA256SUMS.txt
 
       - name: GitHub release (once per version)
@@ -81,8 +82,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="vrcn-v${{ steps.ver.outputs.version }}"
+          tag="nebula-v${{ steps.ver.outputs.version }}"
           if gh release view "$tag" >/dev/null 2>&1; then echo "release $tag exists already (raise HOST_VERSION in vrcn_host/version.py for a new one)"; exit 0; fi
-          gh release create "$tag" dist/VRCN-Setup.exe "dist/VRCN-Setup-${{ steps.ver.outputs.version }}.exe" dist/SHA256SUMS.txt --target "${{ github.sha }}" \
-            --title "VRCN ${{ steps.ver.outputs.version }}" \
-            --notes "VRCN host (stage 1) for staff PCs. Install VRCN-Setup.exe; it replaces the Black Box reader and keeps its approval. SHA-256 values are in SHA256SUMS.txt."
+          gh release create "$tag" dist/Nebula-Setup.exe "dist/Nebula-Setup-${{ steps.ver.outputs.version }}.exe" dist/SHA256SUMS.txt --target "${{ github.sha }}" \
+            --title "Nebula ${{ steps.ver.outputs.version }}" \
+            --notes "Nebula host (stage 1) for staff PCs; Nebula is the new name of VRCN. Install Nebula-Setup.exe; it replaces VRCN and the Black Box reader and keeps their approval and data. SHA-256 values are in SHA256SUMS.txt."
