@@ -38,6 +38,7 @@ from vrcn_host.ui.widgets import IconButton, NavRail, RightSection, ToastHost, l
 log = logging.getLogger("vrcn.shell")
 STATUS_KEY = "status"
 SETTINGS_KEY = "settings"
+WINDOW_KEY = "host.window"  # host 1.3.4: {x, y, w, h, maximized} of the last window (MainWindow.save_window / restore_window)
 MODE_KEY = "theme.toggle"  # the footer entry that switches dark <-> light (host 1.3.0)
 
 
@@ -162,6 +163,7 @@ class MainWindow(FramelessWindow):
         if theme is not None:
             self.root.set_wallpaper(theme.semantic)
         self.resize(1180, 760)
+        self.restore_window()
 
     # -- navigation
     def rebuild(self) -> None:
@@ -408,9 +410,48 @@ class MainWindow(FramelessWindow):
             self.show_and_raise()
 
     def show_and_raise(self) -> None:
-        self.showNormal()
+        """Show the window the way it was (host 1.3.4): maximised stays maximised after the hotkey / tray hid it or it was minimised (it always
+        came back as a normal window before)."""
+        if self.restore_maximized:
+            self.showMaximized()
+        else:
+            self.showNormal()
         self.raise_()
         self.activateWindow()
+
+    def window_record(self) -> dict:
+        """Size + place of the normal (not maximised) window and whether it was maximised: `host.window` in the settings."""
+        g = self.normalGeometry() if self.isMaximized() or self.isMinimized() else self.geometry()
+        return {"x": g.x(), "y": g.y(), "w": g.width(), "h": g.height(), "maximized": bool(self.restore_maximized)}
+
+    def save_window(self) -> None:
+        try:
+            rec = self.window_record()
+            if rec["w"] > 0 and rec["h"] > 0 and rec != self.ctx.settings.get(WINDOW_KEY):
+                self.ctx.settings.set(WINDOW_KEY, rec)
+        except Exception:
+            log.debug("could not remember the window", exc_info=True)
+
+    def restore_window(self) -> None:
+        """The size / place of the last run (only when it is still on a screen) and its maximised state, used by the next `show_and_raise`."""
+        from PySide6.QtCore import QRect
+        from PySide6.QtGui import QGuiApplication
+
+        rec = self.ctx.settings.get(WINDOW_KEY)
+        if not isinstance(rec, dict):
+            return
+        try:
+            rect = QRect(int(rec["x"]), int(rec["y"]), max(int(rec["w"]), self.minimumWidth()), max(int(rec["h"]), self.minimumHeight()))
+        except (KeyError, TypeError, ValueError):
+            return
+        if any(s.availableGeometry().intersected(rect).width() >= 100 and s.availableGeometry().intersected(rect).height() >= 100
+               for s in QGuiApplication.screens()):  # a monitor that is gone now: keep the default place
+            self.setGeometry(rect)
+        self.restore_maximized = bool(rec.get("maximized"))
+
+    def hideEvent(self, e) -> None:
+        self.save_window()
+        super().hideEvent(e)
 
     def apply_theme(self) -> None:
         """Re-apply the whole theme (palette, stylesheet, repolish, Bus) - after a package added QSS templates or the user changed the theme."""

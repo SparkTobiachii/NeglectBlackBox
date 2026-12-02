@@ -264,16 +264,27 @@ def windows_build() -> int:
         return 0
 
 
-def dwm_round_corners(widget: QWidget) -> bool:
+DWMWA_WINDOW_CORNER_PREFERENCE, DWMWA_BORDER_COLOR = 33, 34
+DWMWCP_DONOTROUND, DWMWCP_ROUND = 1, 2
+DWMWA_COLOR_NONE, DWMWA_COLOR_DEFAULT = 0xFFFFFFFE, 0xFFFFFFFF
+
+
+def dwm_round_corners(widget: QWidget, rounded: bool = True) -> bool:
     """Windows 11 (build >= 22000): ask the DWM to round the window corners (DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND); the system keeps its
-    shadow, snapping and the 1 px border. False elsewhere / when the call fails."""
+    shadow, snapping and the 1 px border. False elsewhere / when the call fails.
+    Host 1.3.4: `rounded=False` while maximised. Qt maximises a frameless window by moving it onto the work area (no WS_MAXIMIZE), so the DWM still
+    rounds its corners and draws its half-transparent 1 px border on it - the window behind showed through that border at every screen edge.
+    Maximised = no rounding and no border colour (DWMWA_COLOR_NONE); back to normal = rounding + the system's border (DWMWA_COLOR_DEFAULT)."""
     if windows_build() < 22000:
         return False
     try:
         import ctypes
 
-        pref = ctypes.c_int(2)  # DWMWCP_ROUND
-        hr = ctypes.windll.dwmapi.DwmSetWindowAttribute(int(widget.winId()), 33, ctypes.byref(pref), ctypes.sizeof(pref))  # type: ignore[attr-defined]
+        hwnd = int(widget.winId())
+        pref = ctypes.c_int(DWMWCP_ROUND if rounded else DWMWCP_DONOTROUND)
+        hr = ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ctypes.byref(pref), ctypes.sizeof(pref))  # type: ignore[attr-defined]
+        colour = ctypes.c_uint(DWMWA_COLOR_DEFAULT if rounded else DWMWA_COLOR_NONE)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ctypes.byref(colour), ctypes.sizeof(colour))  # type: ignore[attr-defined]
         return hr == 0
     except (OSError, AttributeError, ValueError):
         log.debug("DWM corner preference failed", exc_info=True)
@@ -522,6 +533,7 @@ class FramelessWindow(QMainWindow):
         self._resize_edges: Qt.Edge | None = None
         self._resize_start: tuple[QPoint, QRect] | None = None
         self.hide_on_close = True
+        self.restore_maximized = False  # host 1.3.4: the window was maximised before it was hidden / minimised - showing it again keeps that
 
     def _apply_margins(self) -> None:
         m = SHADOW if self.rounded and not (self.isMaximized() or self.isFullScreen()) else 0
@@ -531,8 +543,11 @@ class FramelessWindow(QMainWindow):
 
     def showEvent(self, e) -> None:
         super().showEvent(e)
+        self._apply_dwm()
+
+    def _apply_dwm(self) -> None:
         if self.dwm_rounding:
-            dwm_round_corners(self)
+            dwm_round_corners(self, rounded=not (self.isMaximized() or self.isFullScreen()))
 
     # -- window buttons
     def toggle_maximized(self) -> None:
@@ -620,6 +635,9 @@ class FramelessWindow(QMainWindow):
         if e.type() == QEvent.Type.WindowStateChange:
             self.titlebar.set_maximized(self.isMaximized())
             self._apply_margins()
+            if not self.isMinimized():
+                self.restore_maximized = self.isMaximized()
+            self._apply_dwm()
         super().changeEvent(e)
 
 

@@ -103,7 +103,7 @@ class SessionInfo:
         import time
 
         self.clock = clock or time.time
-        self.running = False
+        self.running: bool | None = None  # None = the process watch has not answered yet
         self.world = ""
         self.access = ""
         self.instance = ""
@@ -111,13 +111,17 @@ class SessionInfo:
         self.players: set[str] = set()
 
     def on_vrchat(self, running: bool) -> None:
-        self.running = bool(running)
-        if not running:
+        """Host 1.3.4: a room is only shown while VRChat really runs. Closed = forget the room; closed -> running (a fresh start) = forget it too
+        (a room that came in while VRChat was closed is the replay of an old log, not where the person is now)."""
+        was, self.running = self.running, bool(running)
+        if not running or was is False:
             self.world, self.access, self.instance, self.since = "", "", "", 0.0
             self.players.clear()
 
     def on_gamelog(self, ev: dict) -> None:
         kind, data = ev.get("kind"), ev.get("data") or {}
+        if kind == "room_enter" and self.running is False:
+            return  # VRChat is known to be closed: an old log, nobody is in that world now
         if kind == "room_enter":
             self.world = str(data.get("world_name") or data.get("world") or "")
             self.access = str(data.get("access") or "")
@@ -137,7 +141,7 @@ class SessionInfo:
         self.players.discard(str(p.get("user_id") or p.get("display_name") or ""))
 
     def in_room(self) -> bool:
-        return bool(self.world or self.instance)
+        return self.running is True and bool(self.world or self.instance)
 
     def access_word(self) -> str:
         return ACCESS_WORDS.get(self.access, self.access.title() if self.access else "-")
