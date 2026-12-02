@@ -4,11 +4,12 @@ rows are hard to read and need more feedback on hover").
 Central, like the wheel guard: an application event filter (`install(app)`, `main.run`) polishes every QTableView / QTreeView / QListView (list mode)
 when Qt polishes it - no page has to do anything:
 
-- whole-row feedback: the row under the mouse gets a soft glass band with a thin accent edge, selected rows an `accent_soft` band with an `accent`
-  edge, both rounded (`ROW_RADIUS`); thin separators in `glass_line` between the rows. The bands are painted UNDER the items (viewport paint, then
-  Qt paints the cells on top), so per-column delegates (pills, icons) keep working and get the band too;
-- taller rows (the theme's `row_height` + ROW_EXTRA) and, via base.qss `[vrcnRows="true"]`, tables / trees sit in a rounded glass card with inner
-  padding (text no longer at the very edge), the cells' own hover / selection fill is switched off.
+- every row is a TILE (package / host 1.3.1 round 2, owner: "more modern, space between the items, own tiles, a small zoom on hover"): a rounded
+  glass tile with a `glass_line` edge and TILE_GAP px of space to its neighbours; the hovered tile grows by HOVER_GROW px (animated, HOVER_MS,
+  follows the theme's animation speed) with a soft shadow and an accent edge; selected tiles are `accent_soft` with an `accent` edge. The tiles
+  are painted UNDER the items (viewport paint, then Qt paints the cells on top), so per-column delegates (pills, icons) keep working;
+- taller rows (the theme's `row_height` + ROW_EXTRA); via base.qss `[vrcnRows="true"]` the view itself is transparent (the tiles carry the look),
+  the cells get inner padding and their own hover / selection fill is switched off.
 
 Left alone: views with their own whole-view delegate (cards, feeds: the delegate's class is not QStyledItemDelegate), icon-mode lists, combo box /
 completer popups, the settings category list, and any view with the property `vrcnPlain` = True. `RowPolisher.row_bands(view)` answers which
@@ -16,14 +17,30 @@ bands a paint would draw (tests). Colours are theme tokens read at paint time.""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, QPersistentModelIndex, QPoint, QRect, QRectF, Qt
+from typing import Any
+
+from PySide6.QtCore import (
+    QEasingCurve,
+    QEvent,
+    QObject,
+    QPersistentModelIndex,
+    QPoint,
+    QRect,
+    QRectF,
+    Qt,
+    QVariantAnimation,
+)
 from PySide6.QtGui import QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QComboBox, QListView, QTableView, QTreeView, QWidget
 
 from vrcn_host.theme import Theme
 
-ROW_EXTRA = 8  # px on top of the theme's row height (tables)
-ROW_RADIUS = 8.0
+ROW_EXTRA = 16  # px on top of the theme's row height (tables): room for the tile + the gap
+ROW_RADIUS = 10.0
+TILE_GAP = 3  # px above / below every tile (6 px between two rows)
+TILE_INSET = 4  # px left / right of every tile
+HOVER_GROW = 3  # px the hovered tile grows to every side (the "zoom")
+HOVER_MS = 140
 PROP = "vrcnRows"
 SKIP_NAMES = {"settingsnav"}
 _POLISH = QEvent.Type.Polish
@@ -65,6 +82,8 @@ class RowPolisher(QObject):
         super().__init__(parent)
         self.views: dict[int, QAbstractItemView] = {}  # id(viewport) -> view
         self.hover: dict[int, QPersistentModelIndex] = {}  # id(view) -> column-0 index of the row under the mouse
+        self.grow: dict[int, float] = {}  # id(view) -> 0..1 progress of the hovered tile's zoom
+        self._anims: dict[int, Any] = {}
 
     # -- polish
     def polish(self, view: QAbstractItemView) -> bool:
@@ -80,10 +99,13 @@ class RowPolisher(QObject):
         vp.setMouseTracking(True)
         vp.installEventFilter(self)
         view.setProperty(PROP, True)
+        if isinstance(view, QTreeView):
+            view.header().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         if isinstance(view, QTableView):
             view.setShowGrid(False)
             view.setWordWrap(False)  # one line per row, long text ends in "…" (wrapped cells made the rows uneven)
             view.setTextElideMode(Qt.TextElideMode.ElideRight)
+            view.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)  # over the left-aligned cells
             vh = view.verticalHeader()
             want = Theme.current().metric("row_height", 30) + ROW_EXTRA
             if vh.defaultSectionSize() < want:
@@ -123,22 +145,17 @@ class RowPolisher(QObject):
         return out
 
     def row_bands(self, view: QAbstractItemView) -> list[tuple[str, QRect]]:
-        """("selected" | "hover" | "line", rect) the next paint draws."""
+        """("tile" | "selected" | "hover", rect) - one tile per visible row - the next paint draws."""
         bands: list[tuple[str, QRect]] = []
         sel = view.selectionModel()
         hover = self.hover.get(id(view))
         hover_ok = hover is not None and hover.isValid()
         rows = self.visible_rows(view)
-        for i, idx in enumerate(rows):
+        for idx in rows:
             r = self.row_rect(view, idx)
             selected = sel is not None and sel.isRowSelected(idx.row(), idx.parent())
             hovered = hover_ok and idx.row() == hover.row() and idx.parent() == hover.parent()  # type: ignore[union-attr]
-            if selected:
-                bands.append(("selected", r))
-            elif hovered:
-                bands.append(("hover", r))
-            elif i + 1 < len(rows):
-                bands.append(("line", r))
+            bands.append(("selected" if selected else "hover" if hovered else "tile", r))  # package 1.3.1 round 2: every row is a tile
         return bands
 
     # -- events
@@ -164,10 +181,37 @@ class RowPolisher(QObject):
                     self.hover.pop(id(view), None)
                 else:
                     self.hover[id(view)] = new
+                    self._animate(view)
                 view.viewport().update()
         elif t == _LEAVE and self.hover.pop(id(view), None) is not None:
             view.viewport().update()
         return False
+
+    def _animate(self, view: QAbstractItemView) -> None:
+        """The hovered tile grows by HOVER_GROW px over HOVER_MS (the theme's animation speed; off = at once)."""
+        vid = id(view)
+        ms = Theme.current().anim_ms(HOVER_MS) if hasattr(Theme.current(), "anim_ms") else HOVER_MS
+        if ms <= 0:
+            self.grow[vid] = 1.0
+            return
+        anim = self._anims.get(vid)
+        if anim is None:
+            anim = QVariantAnimation(self)
+            anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+            vp = view.viewport()
+
+            def step(v, d=vid, w=vp) -> None:
+                self.grow[d] = float(v)
+                w.update()
+
+            anim.valueChanged.connect(step)
+            self._anims[vid] = anim
+        anim.stop()
+        anim.setDuration(int(ms))
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        self.grow[vid] = 0.0
+        anim.start()
 
     def paint(self, view: QAbstractItemView, vp: QWidget) -> None:
         bands = self.row_bands(view)
@@ -177,22 +221,29 @@ class RowPolisher(QObject):
         p = QPainter(vp)
         try:
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            line = theme.qcolor("glass_line")
+            tile, edge_line = theme.qcolor("glass_hover"), theme.qcolor("glass_line")
+            grow = self.grow.get(id(view), 1.0)
             for kind, r in bands:
-                if kind == "line":
-                    p.setPen(QPen(line, 1))
-                    y = r.bottom() + 0.5
-                    p.drawLine(QRectF(r).left() + 10, y, QRectF(r).right() - 10, y)
-                    continue
-                rect = QRectF(r).adjusted(2.5, 1.5, -2.5, -1.5)
+                rect = QRectF(r).adjusted(TILE_INSET + 0.5, TILE_GAP + 0.5, -TILE_INSET - 0.5, -TILE_GAP - 0.5)
+                if kind == "hover":
+                    g = HOVER_GROW * grow
+                    rect = rect.adjusted(-g, -g * 0.6, g, g * 0.6)  # the "zoom": the tile grows towards its neighbours
+                    shadow = theme.qcolor("shadow", 0.18 * grow) if "shadow" in theme.tokens else theme.qcolor("bg0", 0.3 * grow)
+                    for k in (3, 2, 1):
+                        sp = QPainterPath()
+                        sp.addRoundedRect(rect.adjusted(-k, -k + 2, k, k + 2), ROW_RADIUS + k, ROW_RADIUS + k)
+                        p.fillPath(sp, shadow)
                 path = QPainterPath()
                 path.addRoundedRect(rect, ROW_RADIUS, ROW_RADIUS)
                 if kind == "selected":
                     fill, edge = theme.qcolor("accent_soft"), theme.qcolor("accent")
-                    edge.setAlphaF(0.85)
-                else:
+                    edge.setAlphaF(0.9)
+                elif kind == "hover":
                     fill, edge = theme.qcolor("glass_hover"), theme.qcolor("accent")
-                    edge.setAlphaF(0.45)
+                    fill.setAlphaF(min(1.0, fill.alphaF() * (1.6 + grow)))
+                    edge.setAlphaF(0.25 + 0.4 * grow)
+                else:
+                    fill, edge = tile, edge_line
                 p.fillPath(path, fill)
                 p.setPen(QPen(edge, 1))
                 p.drawPath(path)

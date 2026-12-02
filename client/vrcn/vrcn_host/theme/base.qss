@@ -333,23 +333,21 @@ QListView::item:hover, QTreeView::item:hover, QTableView::item:hover { backgroun
 QListView::item:selected, QTreeView::item:selected, QTableView::item:selected { background-color: {bg4}; color: {text}; }
 QListView::item:selected:active, QTreeView::item:selected:active, QTableView::item:selected:active { background-color: {accent_soft}; }
 QTreeView::branch { background-color: transparent; }
-/* host 1.3.1 (vrcn_host/ui/list_style.py): views with the row look - bands are painted under the cells, so the cells stay clear; tables and
-   trees sit in a rounded glass card with room to the edge */
+/* host 1.3.1 (vrcn_host/ui/list_style.py): views with the row look - every row is a tile painted under the cells, so the cells stay clear */
 QTableView[vrcnRows="true"], QTreeView[vrcnRows="true"] {
-    background-color: {glass_card};
-    border: 1px solid {glass_line};
-    border-radius: {radius_md};
-    padding: 4px 8px;
+    background-color: transparent;
+    border: none;
+    padding: 0px 4px;
 }
 QListView[vrcnRows="true"], QTreeView[vrcnRows="true"], QTableView[vrcnRows="true"] { selection-background-color: transparent; selection-color: {text}; }
-QListView[vrcnRows="true"]::item, QTreeView[vrcnRows="true"]::item, QTableView[vrcnRows="true"]::item { padding: 4px 10px; }
+QListView[vrcnRows="true"]::item, QTreeView[vrcnRows="true"]::item, QTableView[vrcnRows="true"]::item { padding: 4px 16px; }
 QListView[vrcnRows="true"]::item:hover, QTreeView[vrcnRows="true"]::item:hover, QTableView[vrcnRows="true"]::item:hover,
 QListView[vrcnRows="true"]::item:selected, QTreeView[vrcnRows="true"]::item:selected, QTableView[vrcnRows="true"]::item:selected,
 QListView[vrcnRows="true"]::item:selected:active, QTreeView[vrcnRows="true"]::item:selected:active, QTableView[vrcnRows="true"]::item:selected:active {
     background-color: transparent;
 }
 QTreeView[vrcnRows="true"]::branch:selected, QTreeView[vrcnRows="true"]::branch:hover { background-color: transparent; }
-QTableView[vrcnRows="true"] QHeaderView::section, QTreeView[vrcnRows="true"] QHeaderView::section { padding: 8px 10px; color: {text2}; }
+QTableView[vrcnRows="true"] QHeaderView::section, QTreeView[vrcnRows="true"] QHeaderView::section { padding: 8px 16px; color: {text2}; border-bottom: none; }
 QHeaderView { background-color: transparent; border: none; }
 QHeaderView::section {
     background-color: transparent;

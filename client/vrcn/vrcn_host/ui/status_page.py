@@ -280,10 +280,6 @@ class StatusPage(QWidget):
         self.log.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.card_log.add(self.log)
         lay.addWidget(self.card_log, 1)
-        self.note = label("VRCN is a third-party client for VRChat (REST + pipeline with its own User-Agent, like VRCX). Keep the rates low and do not automate "
-                          "your personal account: the risk is carried by the account that is logged in.", "small")
-        self.note.setWordWrap(True)
-        lay.addWidget(self.note)
         if bus is not None:
             bus.bot_status.connect(lambda _v: self.refresh())
             bus.package_state.connect(lambda _s, _t: self.refresh())

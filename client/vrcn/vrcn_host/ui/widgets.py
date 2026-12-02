@@ -656,7 +656,7 @@ class ProfileHead(QFrame, ThemeAware):
         col.setSpacing(0)
         self.name = QLabel("Not logged in", self)
         self.name.setObjectName("profilename")
-        self.status = QLabel("VRChat account", self)
+        self.status = QLabel("Click to log in", self)
         self.status.setObjectName("profilestatus")
         col.addStretch(1)
         col.addWidget(self.name)
@@ -671,7 +671,7 @@ class ProfileHead(QFrame, ThemeAware):
     def set_account(self, name: str, status: str = "", pixmap: QPixmap | None = None) -> None:
         self.name.setText(name or "Not logged in")
         word = status.split(" - ")[0] if status else ""
-        self.status.setText((word.capitalize() if word else "") or ("" if name else "VRChat account"))
+        self.status.setText((word.capitalize() if word else "") or ("" if name else "Click to log in"))
         self.avatar.set_name(name)
         self.avatar.set_pixmap(pixmap)
         self.avatar.set_presence(word)
@@ -788,7 +788,7 @@ class NavRail(QFrame, ThemeAware):
         fl = QVBoxLayout(self.footer)
         fl.setContentsMargins(0, 6, 0, 8)
         fl.setSpacing(2)
-        self.account = NavItem("account", "Not logged in", "user", self.footer, theme, sub="VRChat account", checkable=False)
+        self.account = NavItem("account", "Not logged in", "user", self.footer, theme, sub="Click to log in", checkable=False)
         self.account.presence = "off"
         self.profile.clicked.connect(self.account.click)
         fl.addWidget(self.account)
@@ -1042,7 +1042,7 @@ class NavRail(QFrame, ThemeAware):
     def set_account(self, name: str, status: str = "", pixmap: QPixmap | None = None) -> None:
         self.profile.set_account(name, status, pixmap)
         self.account.setText(name or "Not logged in")
-        self.account.set_sub(status or ("" if name else "VRChat account") or " ")
+        self.account.set_sub(status or ("" if name else "Click to log in") or " ")
         self.account.presence = PRESENCE.get(str(status.split(" - ")[0] if status else "").lower(), "off")
         self.account.update()
 
