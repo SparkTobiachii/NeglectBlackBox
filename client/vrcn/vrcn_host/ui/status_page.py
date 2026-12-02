@@ -84,6 +84,11 @@ def tail_lines(path: Path, n: int = 80) -> list[str]:
 ACCESS_WORDS = {"public": "Public", "hidden": "Friends+", "friends": "Friends", "private": "Invite", "invite": "Invite", "invite+": "Invite+",
                 "group": "Group", "group+": "Group+", "group public": "Group public"}
 # quick actions of the status page: (label, icon, kind, target) - kind "page" opens a nav entry, "tray" runs a tray action; shown only when it exists
+# host 1.3.3 (owner request): "Launch VRChat" on the VRChat card. Steam starts the game with the person's own launch options (Steam > VRChat >
+# Properties); the button hides while VRChat runs (Bus.vrchat_running, sent by the package's recorder) and waits LAUNCH_WAIT_MS after a click.
+VRCHAT_LAUNCH_URL = "steam://rungameid/438100"
+LAUNCH_WAIT_MS = 45_000
+
 QUICK_ACTIONS: tuple[tuple[str, str, str, str], ...] = (
     ("Monitor", "eye", "page", "monitor"), ("Launch", "launch", "page", "tools.launch"), ("Overlay", "overlay", "tray", "overlay.toggle"),
     ("Logs", "log", "page", "tools.logs"),
@@ -237,6 +242,20 @@ class StatusPage(QWidget):
         self.vrc_access = self.card_vrc.add_row("Instance", "-")[1]
         self.vrc_players = self.card_vrc.add_row("Players", "-")[1]
         self.vrc_time = self.card_vrc.add_row("Time in instance", "-")[1]
+        self.btn_launch = button("Launch VRChat", "primary", self.launch_vrchat, icon="play")
+        self.btn_launch.setToolTip("Steam starts VRChat with your own launch options (Steam > VRChat > Properties).")
+        self.launch_note = label("", "muted")
+        self.launch_note.setWordWrap(True)
+        self.launch_note.hide()
+        launch_row = QHBoxLayout()
+        launch_row.addWidget(self.btn_launch)
+        launch_row.addStretch(1)
+        self.card_vrc.body.addLayout(launch_row)
+        self.card_vrc.add(self.launch_note)
+        self._launch_timer = QTimer(self)
+        self._launch_timer.setSingleShot(True)
+        self._launch_timer.setInterval(LAUNCH_WAIT_MS)
+        self._launch_timer.timeout.connect(self.reset_launch)
         grid.addWidget(self.card_vrc, 1, 0)
 
         self.card_actions = Card("Quick actions")
@@ -346,6 +365,28 @@ class StatusPage(QWidget):
                 a.callback(ctx)
                 return
 
+    # -- launch VRChat (host 1.3.3)
+    def launch_vrchat(self) -> None:
+        """Hand `steam://rungameid/438100` to the system; the button waits until VRChat runs (or LAUNCH_WAIT_MS passed)."""
+        if self.session.running:
+            return
+        ok = self.open_url(VRCHAT_LAUNCH_URL)
+        if ok is False:  # QDesktopServices: no handler for steam:// (Steam not installed)
+            self.launch_note.setText("Could not hand the start to Steam - is Steam installed?")
+            self.launch_note.show()
+            return
+        self.btn_launch.setEnabled(False)
+        self.btn_launch.setText("Starting VRChat…")
+        self.launch_note.setText("Steam is starting VRChat.")
+        self.launch_note.show()
+        self._launch_timer.start()
+
+    def reset_launch(self) -> None:
+        self._launch_timer.stop()
+        self.btn_launch.setEnabled(True)
+        self.btn_launch.setText("Launch VRChat")
+        self.launch_note.hide()
+
     def _login(self) -> None:
         if self.state.link_url:
             self.open_url(self.state.link_url)
@@ -383,6 +424,9 @@ class StatusPage(QWidget):
         if not self.isVisible() and self.vrc_world.text():
             return  # host 1.3.1: hidden = nothing to draw (it ran for every gamelog / join / leave event); showEvent catches up
         ses = self.session
+        self.btn_launch.setVisible(not ses.running)
+        if ses.running and self._launch_timer.isActive():
+            self.reset_launch()
         if ses.in_room():
             self.vrc_pill.set("in a world", "ok")
         elif ses.running:
@@ -428,4 +472,6 @@ def labelled(text: str, widget: QWidget) -> QWidget:
     return w
 
 
-__all__ = ["ACCESS_WORDS", "QUICK_ACTIONS", "HostState", "QuickAction", "SessionInfo", "StatusPage", "labelled", "tail_lines"]
+__all__ = [
+    "ACCESS_WORDS", "LAUNCH_WAIT_MS", "QUICK_ACTIONS", "VRCHAT_LAUNCH_URL", "HostState", "QuickAction", "SessionInfo", "StatusPage", "labelled", "tail_lines",
+]

@@ -20,6 +20,9 @@ The successor of the Black Box reader (`client/blackbox_reader`): same device ke
 6. Uninstall: Windows Settings > Apps > VRCN. Data: `%APPDATA%\VRCN` (`device.json`, `settings.json`, `vrcn.sqlite3` personal, `neglect.sqlite3` Neglect,
    `logs\vrcn.log`, `cache\`), program + package: `%LOCALAPPDATA%\VRCN` (`pkg\<version>\`, `pkg\current.json`, `updates\`). `VRCN.exe wipe` removes stage 2 by hand.
 
+Your own VRChat account: log in under **Settings > Accounts** (Log in to VRChat, Add another account, Switch, Log out) or by clicking the profile head at the
+top of the sidebar ("Click to log in" while nobody is logged in). Settings open inside the main window (Esc or "Back to VRCN" closes them).
+
 VRCN talks to VRChat as a third-party client (like VRCX): REST + pipeline with its own User-Agent, low rates, no automation of the personal account.
 The risk is carried by the account that is logged in.
 
