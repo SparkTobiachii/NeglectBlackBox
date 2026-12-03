@@ -97,6 +97,10 @@ class Host:
         self.app, self.paths, self.identity, self.no_pkg, self.show_first = app, paths, identity, no_pkg, show
         self.open_browser = open_browser
         self.settings = JsonSettings(paths.settings_file, {"host.hotkey": "ctrl+shift+n"})
+        from vrcn_host.ui.nav_layout import reset_mode_once
+
+        if reset_mode_once(self.settings):  # host 2.0.2: the icon rail is the default sidebar again (once; a later choice stays)
+            log.info("sidebar mode reset to the icon rail (host 2.0.2)")
         self.theme = Theme().load(self.settings)  # theme.mode / base / overrides / custom_qss BEFORE the first apply
         self.bus = Bus()
         self.worker = AsyncWorker()

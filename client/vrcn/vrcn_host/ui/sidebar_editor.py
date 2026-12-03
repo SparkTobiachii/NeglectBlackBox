@@ -33,7 +33,7 @@ log = logging.getLogger("vrcn.sidebar_editor")
 KIND = Qt.ItemDataRole.UserRole + 1  # "group" | "page"
 KEY = Qt.ItemDataRole.UserRole + 2
 HOVER_LABELS = (("fast", "Fast (opens after ~0.1 s)"), ("calm", "Calm (opens after ~0.3 s)"))
-MODE_LABELS = (("expanded", "Expanded - always open, profile on top"), ("compact", "Compact - always open, narrow"), ("icon", "Icon only - opens on hover"))
+MODE_LABELS = (("icon", "Icon only - opens on hover (default)"), ("expanded", "Expanded - always open, profile on top"), ("compact", "Compact - always open, narrow"))
 
 
 class _Tree(QTreeWidget):
@@ -239,7 +239,7 @@ class SidebarPage(QWidget):
         self.mode = QComboBox()
         for key, text in MODE_LABELS:
             self.mode.addItem(text, key)
-        self.mode.setCurrentIndex(max(0, self.mode.findData(str(ctx.settings.get("nav.mode", "expanded") or "expanded"))))
+        self.mode.setCurrentIndex(max(0, self.mode.findData(nl.nav_mode(ctx.settings))))
         self.mode.currentIndexChanged.connect(lambda _i: self._mode_changed())
         form.addRow("Sidebar", self.mode)
         self.hover = QComboBox()

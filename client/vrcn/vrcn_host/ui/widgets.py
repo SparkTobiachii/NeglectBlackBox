@@ -689,8 +689,8 @@ class ProfileHead(QFrame, ThemeAware):
 
 
 class NavRail(QFrame, ThemeAware):
-    """The sidebar. Host 1.3.0 modes (`set_mode`, settings `nav.mode`): "expanded" (default: always open at `nav_width`, profile head on top),
-    "compact" (always open, narrower: COMPACT px), "icon" (the host 1.2.0 rail below). It is painted as a floating rounded glass panel (inset
+    """The sidebar. Host 1.3.0 modes (`set_mode`, settings `nav.mode`): "expanded" (always open at `nav_width`, profile head on top),
+    "compact" (always open, narrower: COMPACT px), "icon" (the host 1.2.0 rail below; the default again since host 2.0.2, `nav_layout.DEFAULT_MODE`). It is painted as a floating rounded glass panel (inset
     PANEL_INSET px, `glass_highlight` reflection on top).
 
     Icon mode (host 1.2.0): a ~64 px glass icon rail that expands on hover - after `nav.hover_delay` (fast ~120 ms / calm ~300 ms) - to the
@@ -816,7 +816,7 @@ class NavRail(QFrame, ThemeAware):
         return self.COLLAPSED if self.mode == "icon" else self.expanded_width()
 
     def set_mode(self, mode: str) -> None:
-        self.mode = mode if mode in self.MODES else "expanded"
+        self.mode = mode if mode in self.MODES else "icon"
         self._open_timer.stop()
         self._close_timer.stop()
         self._anim.stop()

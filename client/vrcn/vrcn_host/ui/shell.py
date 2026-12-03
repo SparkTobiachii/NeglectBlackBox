@@ -9,10 +9,11 @@ remembered in the settings (`host.last_page`). Page factories run once; a factor
 Theme: `MainWindow` listens to `Bus.theme_changed` (`on_theme`): nav / right widths, wallpaper, icon tints follow. `apply_theme()` re-applies the
 whole theme to the application (`ctx.theme.apply(app, ctx.bus)`).
 
-Host 1.2.0 redesign: the sidebar is a 64 px glass icon rail that floats open on hover over a fixed spacer (pages never reflow); its grouping comes from
+Host 1.2.0 redesign (the default sidebar mode again since host 2.0.2, `nav_layout.DEFAULT_MODE`): the sidebar is a 64 px glass icon rail that floats open on hover over a fixed spacer (pages never reflow); its grouping comes from
 `nav_layout.resolve()` (the host's own groups Social / Instance / Groups / Media / In-game / Tools / System mapped by entry KEY - `NavEntry.group` is
 untouched), editable by the sidebar editor (right click "Edit sidebar…", Settings > Sidebar; `nav.layout`, folded groups `nav.collapsed`). The right
-column is glass, can be hidden with the title bar button (`host.right_visible`), and wraps every panel in a foldable `RightSection`
+column is glass, slides in / out with the button on its top edge or the title bar button (`host.right_visible`; host 2.0.2: folded it stays a
+RIGHT_FOLDED px strip that keeps the button, animated with the theme's anim_speed), and wraps every panel in a foldable `RightSection`
 (`host.right_folded`); a panel with a `count_changed(int)` signal shows its count in the header, a panel with `vrcn_headless = True` (or the key
 "account") is shown without a header (the profile head).
 
@@ -24,7 +25,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, Qt, QVariantAnimation
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QStackedWidget, QVBoxLayout, QWidget
 
@@ -40,6 +41,8 @@ STATUS_KEY = "status"
 SETTINGS_KEY = "settings"
 WINDOW_KEY = "host.window"  # host 1.3.4: {x, y, w, h, maximized} of the last window (MainWindow.save_window / restore_window)
 MODE_KEY = "theme.toggle"  # the footer entry that switches dark <-> light (host 1.3.0)
+RIGHT_FOLDED = 40  # host 2.0.2: width of the folded right column (only its slide button)
+RIGHT_ANIM_MS = 180  # slide in / out, scaled by the theme's anim_speed (off = at once)
 
 
 def _px(theme, name: str, default: int) -> int:
@@ -105,17 +108,28 @@ class MainWindow(FramelessWindow):
         self.nav.folded_changed.connect(lambda names: ctx.settings.set("nav.collapsed", list(names)))
         self.nav.edit_requested.connect(self.open_sidebar_editor)
         self.nav.reset_requested.connect(self.reset_sidebar)
-        self.nav.set_mode(str(ctx.settings.get("nav.mode", "expanded") or "expanded"))
+        self.nav.set_mode(nav_layout.nav_mode(ctx.settings))
         self.rail_space.setFixedWidth(self.nav.docked_width())
         on_change = getattr(ctx.settings, "on_change", None)
         if callable(on_change):  # the Appearance page / Settings > Sidebar change nav.mode live
-            on_change("nav.mode", lambda _k, v: ctx.call_ui(lambda: self.set_nav_mode(str(v or "expanded"), save=False)))
+            on_change("nav.mode", lambda _k, v: ctx.call_ui(lambda: self.set_nav_mode(str(v or nav_layout.DEFAULT_MODE), save=False)))
         self.right = GlassFrame(self.main_view, edges="l", theme=theme)
         self.right.setObjectName("right")
         self.right.setFixedWidth(_px(ctx.theme, "right_width", 280))
+        # host 2.0.2: the slide button sits on the column's top edge and stays there when the column is folded to a strip
+        right_head = QWidget(self.right)
+        right_head.setObjectName("righthead")
+        rh = QHBoxLayout(right_head)
+        rh.setContentsMargins(6, 6, 6, 0)
+        rh.setSpacing(0)
+        self.right_fold = IconButton("chevron-right", "Hide the right column", right_head, theme, "text2")
+        self.right_fold.clicked.connect(lambda _=False: self.set_right_visible(not self.right_open))
+        rh.addWidget(self.right_fold)
+        rh.addStretch(1)
         right_scroll = QScrollArea(self.right)
         right_scroll.setWidgetResizable(True)
         right_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.right_scroll = right_scroll
         right_inner = QWidget()
         self.right_layout = QVBoxLayout(right_inner)
         self.right_layout.setContentsMargins(0, 4, 0, 8)
@@ -124,14 +138,20 @@ class MainWindow(FramelessWindow):
         right_scroll.setWidget(right_inner)
         rl = QVBoxLayout(self.right)
         rl.setContentsMargins(0, 0, 0, 0)
-        rl.addWidget(right_scroll)
+        rl.setSpacing(0)
+        rl.addWidget(right_head)
+        rl.addWidget(right_scroll, 1)
         middle.addWidget(self.right)
-        self.right.setVisible(bool(ctx.settings.get("host.right_visible", True)))
         self.right_toggle = IconButton("panel-right", "Show / hide the right column", self.titlebar, theme, "text2")
         self.right_toggle.setObjectName("winbtn")
         self.right_toggle.setProperty("tone", "toggle")
-        self.right_toggle.clicked.connect(lambda _=False: self.set_right_visible(not self.right.isVisible()))
+        self.right_toggle.clicked.connect(lambda _=False: self.set_right_visible(not self.right_open))
         self.titlebar.extra.addWidget(self.right_toggle)
+        self._right_anim = QVariantAnimation(self)
+        self._right_anim.valueChanged.connect(lambda v: self.right.setFixedWidth(int(v)))
+        self._right_anim.finished.connect(self._right_slid)
+        self.right_open = True
+        self.set_right_visible(bool(ctx.settings.get("host.right_visible", True)), save=False, animate=False)
         self.placeholder = label("The right column fills up once the Neglect package is loaded: friends online, alerts.", "muted")
         self.placeholder.setWordWrap(True)
         self.placeholder.setContentsMargins(16, 12, 16, 12)
@@ -248,13 +268,40 @@ class MainWindow(FramelessWindow):
         self.mode_item.icon_name = "sun" if dark else "moon"
         self.mode_item.update()
 
-    def set_right_visible(self, on: bool) -> None:
-        self.right.setVisible(on)
+    def right_width(self) -> int:
+        """The open width of the right column (theme token `right_width`)."""
+        return _px(self.ctx.theme, "right_width", 280)
+
+    def set_right_visible(self, on: bool, save: bool = True, animate: bool = True) -> None:
+        """Slide the right column open / shut (host 2.0.2): shut it keeps a RIGHT_FOLDED px strip with the slide button on top; the pages reflow."""
+        on = bool(on)
+        self.right_open = on
+        self._right_anim.stop()
+        self.right_fold.set_icon("chevron-right" if on else "chevron-left")
+        self.right_fold.setToolTip("Hide the right column" if on else "Show the right column")
         self.right_toggle.set_icon("panel-right", "text" if on else "text3")
-        try:
-            self.ctx.settings.set("host.right_visible", bool(on))
-        except Exception:
-            log.debug("right column state not remembered", exc_info=True)
+        if not on:
+            self.right_scroll.hide()  # the panels leave first, so they are not squeezed while the column shrinks
+        target = self.right_width() if on else RIGHT_FOLDED
+        theme = self.ctx.theme
+        duration = theme.anim_ms(RIGHT_ANIM_MS) if animate and isinstance(theme, Theme) and self.isVisible() else 0
+        if duration <= 0 or self.right.width() == target:
+            self.right.setFixedWidth(target)
+            self._right_slid()
+        else:
+            self._right_anim.setDuration(duration)
+            self._right_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+            self._right_anim.setStartValue(self.right.width())
+            self._right_anim.setEndValue(target)
+            self._right_anim.start()
+        if save:
+            try:
+                self.ctx.settings.set("host.right_visible", on)
+            except Exception:
+                log.debug("right column state not remembered", exc_info=True)
+
+    def _right_slid(self) -> None:
+        self.right_scroll.setVisible(self.right_open)
 
     def _place_rail(self) -> None:
         from PySide6.QtCore import QPoint, QRect
@@ -466,11 +513,14 @@ class MainWindow(FramelessWindow):
             inst.setStyleSheet(theme.qss())  # type: ignore[attr-defined]
 
     def on_theme(self, tokens: dict) -> None:
-        self.right.setFixedWidth(_px(self.ctx.theme, "right_width", 280))
+        self._right_anim.stop()
+        self.right.setFixedWidth(self.right_width() if self.right_open else RIGHT_FOLDED)
+        self._right_slid()
         self.nav.on_theme(tokens)
         self.rail_space.setFixedWidth(self.nav.docked_width())
         self._sync_mode_item()
         self.right_toggle.on_theme(tokens)
+        self.right_fold.on_theme(tokens)
         self.titlebar.retint()
         theme = self.ctx.theme
         self.root.set_wallpaper(theme.semantic if isinstance(theme, Theme) else tokens)

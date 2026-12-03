@@ -31,6 +31,30 @@ DEFAULT_LAYOUT: list[dict[str, Any]] = [
 ]
 DEFAULT_MAP: dict[str, str] = {k: g["name"] for g in DEFAULT_LAYOUT for k in g["keys"]}
 HOVER_DELAYS: dict[str, tuple[int, int]] = {"fast": (120, 130), "calm": (300, 220)}  # settings nav.hover_delay -> (delay ms, animation ms)
+# host 2.0.2 (owner): the sidebar starts as the icon rail that opens on hover; expanded / compact stay selectable (Settings > Sidebar, Appearance)
+DEFAULT_MODE = "icon"
+MODE_RESET_KEY = "nav.mode_reset"  # set once the 2.0.2 reset below ran: 1.3.0 - 2.0.1 stored "expanded" as the default
+
+
+def nav_mode(settings: Any) -> str:
+    """The stored sidebar mode, DEFAULT_MODE when none is stored."""
+    try:
+        return str(settings.get("nav.mode", DEFAULT_MODE) or DEFAULT_MODE)
+    except Exception:
+        return DEFAULT_MODE
+
+
+def reset_mode_once(settings: Any) -> bool:
+    """Host 2.0.2: put every install on the icon rail ONCE (hosts 1.3.0 - 2.0.1 defaulted to, and the Appearance page stored, "expanded"). A mode
+    the user picks afterwards stays. True when it reset."""
+    try:
+        if settings.get(MODE_RESET_KEY):
+            return False
+        settings.set("nav.mode", DEFAULT_MODE)
+        settings.set(MODE_RESET_KEY, 1)
+        return True
+    except Exception:
+        return False
 
 
 def default_layout() -> list[dict[str, Any]]:
